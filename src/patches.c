@@ -1,0 +1,38 @@
+// Facts about SKYROADS.EXE that the translator can't discover by itself, and
+// this port's own changes to the game.
+#include "recomp.h"
+
+// Functions reached only through stored pointers.
+const u16 extra_entries[] = {
+    0x3AF8, 0x3AFB, 0x3BB0,                                 // disk error, timer and keyboard interrupts
+    0x2E50, 0x303D, 0x2E9F, 0x2EE1, 0x2F3C, 0x2FB0, 0x3AAD, // the kinds of road blocks, table at DS:0B7F
+    0x348B, 0x3137, 0x3174, 0x323F,                         // drawing the road on VGA
+    0x3462, 0x3083, 0x30D9, 0x31BF,                         // and on EGA
+    0x3633, 0x36D7,                                         // copying the picture to the screen
+    0x58F8, 0x58FD, 0x5955, 0x59B3, 0x59F1, 0x5A26, 0x5A2D, 0x5A34,     // music commands, table at DS:0C67
+};
+const int extra_entry_count = sizeof extra_entries / sizeof *extra_entries;
+
+// Constants inside instructions that the program overwrites as it runs, to save
+// time in its drawing loops and in its unpacker.
+const u16 changed_constants[] = {0x3CD9, 0x3CE4, 0x3D57, 0x3D5E, 0x3D62, 0x3D6F, 0x3EBE, 0x41CD, 0x6699, 0x66A3, 0x66C6, 0x66CB};
+const int changed_constant_count = sizeof changed_constants / sizeof *changed_constants;
+
+// C code run just before the instruction at an address. It sees the game's
+// registers and may jump to other instructions of the same function (goto Lxxxx).
+// It can use what patch.h lists.
+const Patch patches[] = {
+    // The game waits by looking at its clock or its keys over and over. Sleep instead.
+    {0x0E4B, "host_clock();"},
+    {0x225B, "host_clock();"},                              // the next frame of a road
+    {0x444C, "host_clock();"},
+    {0x47B1, "host_clock();"},
+    // Animations that were drawn as fast as the computer could. The picture only
+    // depends on the clock, so once for each step of it is enough.
+    {0x432E, "host_clock();"},                              // fading
+    {0x484A, "host_clock();"},                              // the title sliding in
+    {0x203C, "host_idle();"},                               // pause: until P is let go,
+    {0x2050, "host_idle();"},                               // until any key is pressed,
+    {0x2125, "host_idle();"},                               // and until all are let go
+};
+const int patch_count = sizeof patches / sizeof *patches;

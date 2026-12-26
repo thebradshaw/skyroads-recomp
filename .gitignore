@@ -1,0 +1,10 @@
+__pycache__/
+build*/
+*.LZS
+*.SND
+*.DAT
+*.REC
+*.EXE
+*.exe
+*.CFG
+*.zip

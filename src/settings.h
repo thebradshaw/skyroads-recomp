@@ -1,0 +1,16 @@
+// The player's settings, kept as "name=value" lines in settings.ini.
+#pragma once
+
+enum { A_LEFT, A_RIGHT, A_UP, A_DOWN, A_JUMP, A_START, A_BACK, A_COUNT };
+
+typedef struct {
+    int crt;               // look of an old monitor
+    int fullscreen;
+    char game[1024];       // the player's game: a folder or a ZIP
+    int key[A_COUNT][2];   // SDL scancodes, 0 = none
+    int pad[A_COUNT][2];   // SDL gamepad buttons, 100 = left trigger, 101 = right trigger, -1 = none
+} Settings;
+extern Settings cfg;
+void settings_load(const char *dir);
+void settings_save(void);
+int settings_set(const char *line);      // "name=value"; 0 if there is no such setting
