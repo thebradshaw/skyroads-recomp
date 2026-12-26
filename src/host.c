@@ -208,7 +208,7 @@ static void note_screen(void) {             // the game only listens to the keyb
 
 // ---- Roads for the 3D view ----------------------------------------------------
 
-enum { FIRST_DASH_COLOUR = 97, FIRST_SCENE_COLOUR = 143, TEXT_COLOUR = 99, COLOURS = 0x41D0, CELLS = 0x1638, STEP_TICKS = 5 };
+enum { FIRST_DASH_COLOUR = 97, FIRST_SCENE_COLOUR = 143, TEXT_COLOUR = 99, COLOURS = 0x41D0, CELLS = 0x1638, SHADOW = 0x065E, STEP_TICKS = 5 };
 static Road road;                           // these three are handed over under the video lock
 static Step before, latest;
 static int roads;
@@ -240,6 +240,10 @@ void host_road(int event) {
         for (int i = 0; i < ROAD_ROWS * ROAD_COLUMNS; i++) road.cells[i / ROAD_COLUMNS][i % ROAD_COLUMNS] = i / ROAD_COLUMNS < road.length ? host_peek(CELLS + i * 2) : 0;
         for (int i = 0; i < 768; i++) { u8 v = r8(DATA_SEG * 16, COLOURS + i); road.colours[i / 3][i % 3] = v << 2 | v >> 4; }
         for (int i = 0; i < SCREEN_W * SCREEN_H; i++) road.scene[i / SCREEN_W][i % SCREEN_W] = r8(host_peek(0x517E) * 16, i);
+        // The ship's pictures are stored column by column, and begin with the explosion.
+        for (int f = 0; f < BLAST_FRAMES; f++) for (int x = 0; x < SHIP_WIDE; x++) for (int y = 0; y < SHIP_HIGH; y++)
+            road.blast[f][y][x] = r8(host_peek(0xAF46) * 16, (u16)(host_peek(0xAF44) + f * 720 + x * SHIP_HIGH + y));
+        for (int i = 0; i < (int)sizeof road.shadow; i++) (&road.shadow[0][0][0])[i] = r8(DATA_SEG * 16, SHADOW + i);
         for (int x = 0; x < SCREEN_W; x++) {
             int y = 100;
             while (y < SCREEN_H && (road.scene[y][x] < FIRST_DASH_COLOUR || road.scene[y][x] >= FIRST_SCENE_COLOUR)) y++;

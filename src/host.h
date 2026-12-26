@@ -41,6 +41,7 @@ typedef struct {
     int jump_help;           // the Jump-O Master is steering
     int finished;            // steps since the end of the road, or 0
 } Step;
+enum { SHIP_WIDE = 29, SHIP_HIGH = 24, BLAST_FRAMES = 14, BLAST_STEPS = 3, SHADOWS = 5, SHADOW_LONG = 9 };
 typedef struct {
     int id;                  // changes with every start, 0 = not on a road
     int length;              // rows
@@ -48,6 +49,8 @@ typedef struct {
     u16 cells[ROAD_ROWS][ROAD_COLUMNS];   // low byte: colours of the ground and of the block's top, high byte: kind
     u8 colours[256][3];
     u8 scene[SCREEN_H][SCREEN_W];         // the space behind the road (its first SEEN_THROUGH lines) and the dashboard
+    u8 blast[BLAST_FRAMES][SHIP_HIGH][SHIP_WIDE];           // the explosion's pictures, 0 = nothing there
+    u8 shadow[SHADOWS][SHADOW_LONG][SHIP_WIDE];             // the ship's shadow, smaller and smaller with its height
 } Road;
 int host_road_steps(Step *before, Step *latest, float *light);   // the road's id; light: 0 = faded out
 void host_road_info(Road *out);

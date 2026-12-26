@@ -110,34 +110,21 @@ static const char picture_fragment[] =          // enlarged pixels with smooth e
 static const char road_vertex[] =
     "attribute vec4 a0; uniform float ship_z; varying vec3 at; varying float code, ahead;\n"
     "void main() { at = a0.xyz; code = a0.w; ahead = a0.z - ship_z; gl_Position = place(vec3(a0.xy, ahead)); }\n";
-static const char road_fragment[] =
-    "uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog; uniform float time, flame;\n"
+static const char road_fragment[] =              // flat colours, like the original
+    "uniform sampler2D sprites; uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog;\n"
     "varying vec3 at; varying float code, ahead;\n"
     "void main() {\n"
     "    float c = floor(code + 0.5), face = floor(c / 100.0), colour = c - face * 100.0;\n"
-    "    vec3 light = colours[int(colour)], sky = space(gl_FragCoord.xy);\n"
+    "    vec3 light = colours[int(colour)];\n"
     "    if (face < 0.5) {\n"
-    "        vec2 g = vec2(at.x / 46.0 + 0.5, at.z), w = fwidth(g), e = (0.5 - abs(fract(g) - 0.5)) / max(w, vec2(1e-4));\n"
-    "        vec2 seam = (1.0 - smoothstep(0.6, 1.6, e)) * clamp(0.12 / max(w, vec2(1e-4)), 0.0, 1.0);\n"
-    "        light *= 1.0 - 0.13 * max(seam.x, seam.y);\n"
-    "        if (classic < 0.5) {\n"
-    "            float row = fract(at.z), side = abs(fract(g.x) - 0.5);\n"
-    // The ground that does something to the ship looks alive.
-    "            if (colour == 10.0) light *= 1.0 + 0.35 * smoothstep(0.35, 0.5, abs(fract(row * 2.0 + side - time * 2.0) - 0.5));\n"
-    "            if (colour == 2.0) light *= 1.0 - 0.25 * smoothstep(0.35, 0.5, abs(fract(row * 2.0 - side + time) - 0.5));\n"
-    "            if (colour == 12.0) light *= 1.1 + 0.3 * sin(time * 6.0 + at.x * 0.07);\n"
-    "            if (colour == 9.0) light *= 1.08 + 0.18 * sin(time * 3.0 - at.z * 3.0);\n"
-    "            light += 0.08 * space(vec2(gl_FragCoord.x, screen_size.y * 1.15 - gl_FragCoord.y));\n"
-    "        }\n"
-    "        float under = ship.y - at.y;\n"
-    "        if (under > -1.5) {\n"
-    "            vec2 d = (vec2(at.x, ahead) - ship.xz) / vec2(14.0, 0.19) / (1.0 + max(under, 0.0) * 0.008);\n"
-    "            light *= 1.0 - 0.6 * (1.0 - smoothstep(0.45, 1.1, length(d))) / (1.0 + max(under, 0.0) * 0.02);\n"
-    "        }\n"
+    // The original's shadow: its own pixels, in the darkest shade of what is below the ship.
+    "        float under = ship.y - at.y, size = floor(max(under, 0.0) / 5.0);\n"
+    "        vec2 p = floor(vec2(at.x - ship.x + 14.5, 4.5 - (ahead - ship.z) * 84.0 / 4.5));\n"
+    "        if (under > -1.5 && size < 4.5 && p.x >= 0.0 && p.x < 29.0 && p.y >= 0.0 && p.y < 9.0\n"
+    "            && texture2D(sprites, (p + vec2(size * 29.0, 24.0) + 0.5) / vec2(406.0, 33.0)).a > 0.5)\n"
+    "            light = colours[int(colour > 60.5 ? 64.0 : colour + 45.0)];\n"
     "    } else if (face > 3.5) light *= 0.72 + 0.28 * clamp(at.y / 24.0, 0.0, 1.0);\n"
-    "    vec3 d = (vec3(at.xy, ahead * 84.0) - vec3(ship.xy + vec2(0.0, 5.0), ship.z * 84.0 - 22.0)) / 34.0;\n"
-    "    light += flame * vec3(0.42, 0.13, 0.03) / (1.0 + 4.0 * dot(d, d));\n"
-    "    gl_FragColor = vec4(mix(light, sky, smoothstep(fog.x, fog.y, ahead)), 1.0);\n"
+    "    gl_FragColor = vec4(mix(light, space(gl_FragCoord.xy), smoothstep(fog.x, fog.y, ahead)), 1.0);\n"
     "}\n";
 
 static const char ship_vertex[] =
@@ -148,20 +135,14 @@ static const char ship_fragment[] =
     "void main() {\n"
     "    vec3 n = normalize(normal);\n"
     "    float day = 0.42 + 0.62 * max(dot(n, normalize(vec3(-0.35, 0.8, 0.45))), 0.0) + 0.22 * max(-n.z, 0.0);\n"
-    "    float shine = pow(max(dot(n, normalize(vec3(-0.25, 0.75, 0.6))), 0.0), 24.0) * 0.6;\n"
-    "    gl_FragColor = vec4(mix(colour * day + shine, colour, glow), solid);\n"
+    "    gl_FragColor = vec4(mix(colour * day, colour, glow), solid);\n"
     "}\n";
-static const char fire_fragment[] =
-    "varying vec3 normal, colour; varying float glow;\n"        // normal.xy: -1 to 1 across the flame, z: its kind
+static const char blast_fragment[] =            // normal.xy: where in the sprites
+    "uniform sampler2D sprites; varying vec3 normal, colour; varying float glow;\n"
     "void main() {\n"
-    "    float r = length(normal.xy);\n"
-    "    if (normal.z < -0.5) {\n"                             // a ball of fire, which hides what is behind it
-    "        float edge = r + (0.10 * sin(atan(normal.y, normal.x) * 5.0 + glow * 9.0) + 0.08 * sin(atan(normal.y, normal.x) * 8.0 - glow * 13.0)) * r, c = 1.0 - smoothstep(0.55, 0.95, edge);\n"
-    "        gl_FragColor = vec4(mix(colour, vec3(1.0, 0.95, 0.7), (1.0 - smoothstep(0.0, 0.6, r)) * glow) * c, c) * min(glow * 1.6, 1.0);\n"
-    "        return;\n"
-    "    }\n"
-    "    float a = normal.z < 0.5 ? pow(max(1.0 - r, 0.0), 1.6) : pow(max(1.0 - abs(normal.x), 0.0), 1.3) * (1.0 - normal.y) * 0.5;\n"
-    "    gl_FragColor = vec4((colour + vec3(0.7, 0.6, 0.4) * a * a) * a * glow, 0.0);\n"
+    "    vec4 c = texture2D(sprites, (floor(normal.xy) + 0.5) / vec2(406.0, 33.0));\n"
+    "    if (c.a < 0.5) discard;\n"
+    "    gl_FragColor = c;\n"
     "}\n";
 
 static const char dial_fragment[] =             // speed around air and fuel, like the dashboard's dial
@@ -193,7 +174,7 @@ static const char bar_fragment[] =
     "    gl_FragColor = vec4(edge > 0.6 ? vec3(0.02, 0.03, 0.08) : c, edge > 0.6 ? 0.55 : 0.95);\n"
     "}\n";
 
-typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SHIP, P_FIRE, P_DIAL, P_BAR, PROGRAMS } Program;
+typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SHIP, P_BLAST, P_DIAL, P_BAR, PROGRAMS } Program;
 static GLuint programs[PROGRAMS], current;
 
 static GLuint shader(GLenum type, const char *a, const char *b, const char *c) {
@@ -517,47 +498,53 @@ static void draw_ship(const Pose *pose, float burst, int hidden) {
     ship_format(0);
 }
 
-static ShipVertex fire[600];
-static int fire_count;
-
-static void spark(float x, float y, float z, float w, float h, const float *colour, float strength, int ball) {
+// The flames are a few cubes behind each engine that change like the original's three pictures.
+static void draw_flames(const Pose *pose, float speed, int step) {
     static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
-    if (fire_count + 6 > 600) return;
-    for (int i = 0; i < 6; i++) fire[fire_count++] = (ShipVertex){{x + corner[i][0] * w, y + corner[i][1] * h / TALL, z, 1},
-        {corner[i][0], corner[i][1], ball ? -1 : 0, 0}, {colour[0], colour[1], colour[2], strength}};
-}
-
-static void tongue(const Pose *p, float x, float length, float strength) {      // a flame behind an engine
-    static const float across[2][2] = {{2.7f, 0}, {0, 2.3f}};
-    for (int i = 0; i < 2; i++) {
-        float a[3] = {x - across[i][0], POD_Y - across[i][1], POD_Z}, b[3] = {x + across[i][0], POD_Y + across[i][1], POD_Z};
-        float c[3] = {x + across[i][0] * 0.3f, POD_Y + across[i][1] * 0.3f, POD_Z - length}, d[3] = {x - across[i][0] * 0.3f, POD_Y - across[i][1] * 0.3f, POD_Z - length};
-        const float *q[6] = {a, b, c, c, d, a};
-        static const float uv[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
-        for (int k = 0; k < 6 && fire_count < 600; k++) {
-            ShipVertex *v = &fire[fire_count++];
-            *v = (ShipVertex){{0, 0, 0, 1}, {uv[k][0], uv[k][1], 1, 0}, {1, 0.32f, 0.06f, strength}};
-            turn(p, q[k], v->at, 1);
+    static ShipVertex out[2 * 5 * 7 * 36];
+    int count = 0, longest = 1 + (int)(speed * 3.5f) + step % 3;
+    for (int side = -1; side <= 1; side += 2) for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
+        if (x && y) continue;
+        int length = x || y ? longest - 2 : longest;
+        for (int k = 0; k < length; k++) for (int f = 0; f < 6; f++) for (int j = 0; j < 6; j++) {
+            int axis = f / 2;
+            float p[3], n[3] = {0};
+            p[axis] = f & 1 ? 1 : -1; p[(axis + 1) % 3] = corner[j][0]; p[(axis + 2) % 3] = corner[j][1];
+            n[axis] = p[axis];
+            float q[3] = {side * POD_X + (x + p[0] / 2) * CUBE, POD_Y + (y + p[1] / 2) * CUBE_HIGH, POD_Z - (k + 0.5f - p[2] / 2) * CUBE};
+            ShipVertex *o = &out[count++];
+            *o = (ShipVertex){.at = {0, 0, 0, 1}};
+            turn(pose, q, o->at, 1);
+            turn(pose, n, o->normal, 0);
+            memcpy(o->colour, paint[k < length - 2 ? HEAT : EMBER], sizeof o->colour);
         }
     }
-}
-
-static void draw_fire(void) {
-    if (!fire_count) return;
-    send(fire, fire_count, sizeof *fire);
+    send(out, count, sizeof *out);
     ship_format(1);
-    use(P_FIRE);
-    glEnable_(GL_BLEND);
-    glBlendFunc_(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    glDepthMask_(GL_FALSE);
-    glDrawArrays_(GL_TRIANGLES, 0, fire_count);
-    glDepthMask_(GL_TRUE);
-    glDisable_(GL_BLEND);
+    use(P_SHIP);
+    glUniform1f_(at("solid"), 1);
+    glDrawArrays_(GL_TRIANGLES, 0, count);
     ship_format(0);
-    fire_count = 0;
 }
 
-static GLuint scene_texture, dash_texture, font_texture;
+// The original's own explosion, as large as it was there, and in front of
+// everything: also of the block that was hit.
+static void draw_blast(int frame, float x, float y, float z) {
+    static const float corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {1, 1}, {0, 1}, {0, 0}};
+    ShipVertex v[6];
+    for (int i = 0; i < 6; i++) v[i] = (ShipVertex){{x + (corner[i][0] - 0.5f) * SHIP_WIDE, y + corner[i][1] * SHIP_HIGH, z, 1},
+        {(frame + corner[i][0]) * SHIP_WIDE, (1 - corner[i][1]) * SHIP_HIGH}};
+    send(v, 6, sizeof *v);
+    ship_format(1);
+    use(P_BLAST);
+    glUniform1i_(at("sprites"), 1);
+    glDisable_(GL_DEPTH_TEST);
+    glDrawArrays_(GL_TRIANGLES, 0, 6);
+    glEnable_(GL_DEPTH_TEST);
+    ship_format(0);
+}
+
+static GLuint sprite_texture, scene_texture, dash_texture, font_texture;
 
 static void upload(GLuint t, int w, int h, const void *rgba, int smooth) {
     glBindTexture_(GL_TEXTURE_2D, t);
@@ -690,10 +677,8 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     lift += (above - lift) * (1 - SDL_expf(-(float)passed * 7));
 
     float camera[16], map[4], ship_z = away * away * 0.004f;     // after the end it leaves the camera behind
-    float shake = burst > 0 && burst < 14 ? (14 - burst) * 0.16f : 0;
-    float sx = shake * noise((int)(clock * 60)), sy = shake * noise((int)(clock * 60) + 7);
-    if (cockpit) look(camera, s.x + sx, (s.y + 13) * TALL + sy, 6, -0.17f, -bank * 0.35f, 62, aspect);
-    else look(camera, s.x * 0.82f + sx, 92 + lift * 0.45f + sy, 158, -0.36f, -bank * 0.12f, 56, aspect);
+    if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, -bank * 0.35f, 62, aspect);
+    else look(camera, s.x * 0.82f, 92 + lift * 0.45f, 158, -0.36f, -bank * 0.12f, 56, aspect);
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
     float across = wide_half / 160, picture = SEEN_THROUGH * TALL;
     float zoom = classic || cockpit ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
@@ -723,42 +708,24 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     if (s.burst || s.y < -8) glUniform3f_(at("ship"), 0, -1e4f, 0);
     else glUniform3f_(at("ship"), s.x, s.y, ship_z + (classic ? 0.15f : -0.17f));
     glUniform2f_(at("fog"), classic ? 6.6f : ROAD_AHEAD * 0.55f, classic ? 7.9f : ROAD_AHEAD - 1);
-    glUniform1f_(at("time"), clock);
-    glUniform1f_(at("flame"), classic ? 0 : s.burst ? SDL_max(0, 3 - burst * 0.2f) : engines ? 0.35f + 0.5f * s.speed : 0);
+    glActiveTexture_(GL_TEXTURE0 + 1);
+    glBindTexture_(GL_TEXTURE_2D, sprite_texture);
+    glActiveTexture_(GL_TEXTURE0);
+    glUniform1i_(at("sprites"), 1);
     int from = SDL_clamp((int)s.z - 2, 0, ROAD_ROWS), to = SDL_clamp((int)s.z + (classic ? 8 : ROAD_AHEAD), from, ROAD_ROWS);
     glBindBuffer_(GL_ARRAY_BUFFER, road_buffer);
     glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
     glDrawArrays_(GL_TRIANGLES, first_vertex[from], first_vertex[to] - first_vertex[from]);
 
     set_common(P_SHIP, classic, camera, map);
-    set_common(P_FIRE, classic, camera, map);
+    set_common(P_BLAST, classic, camera, map);
     Pose pose = {s.x, s.y, ship_z + (classic ? -POD_Z / ROW : 0), bank, nose, 1};    // the original drew its tail at that place
     if (!cockpit || away > 6) {
         if (burst < 42) draw_ship(&pose, burst, view == VIEW_CHASE && !s.burst && s.y > -1);
-        if (engines) for (int side = -1; side <= 1; side += 2) {
-            float flicker = 0.85f + 0.15f * SDL_sinf(clock * 70 + side), long_ = (5 + 17 * s.speed + away) * flicker;
-            tongue(&pose, side * POD_X, long_, classic ? 0.6f : 0.95f);
-            float hot[3] = {0.9f, 0.2f, 0.03f};
-            float p[3] = {side * POD_X, POD_Y, POD_Z - 1}, q[3];
-            turn(&pose, p, q, 1);
-            spark(q[0], q[1], q[2], 6.5f, 5.5f, hot, 0.4f * flicker, 0);
-        }
+        if (engines) draw_flames(&pose, s.speed, (int)(now * 36));
     }
-    draw_fire();
-    if (burst > 0 && burst < 42) {
-        float heat = SDL_max(0, 1 - burst / 30), halo[3] = {0.9f, 0.35f, 0.08f};
-        spark(s.x, s.y + 8, -0.2f, 70, 60, halo, heat * 0.8f, 0);
-        for (int i = 0; i < 16; i++) {
-            float age = burst - i * 1.2f, life = 16 + 5 * noise(i * 7);
-            if (age < 0 || age > life) continue;
-            float grow = 1 - SDL_expf(-age * 0.35f), left = 1 - age / life, size = (i ? 10 + 5 * noise(i * 9) : 22) * (0.35f + grow);
-            float colour[3] = {0.55f + 0.45f * left, 0.08f + 0.45f * left, 0.02f + 0.08f * left};
-            spark(s.x + noise(i * 5) * 20 * grow, s.y + 8 + noise(i * 5 + 1) * 12 * grow + age * 0.5f, -0.2f, size, size, colour, left, 1);
-        }
-        glDisable_(GL_DEPTH_TEST);              // it bursts out in front of the block that was hit
-        draw_fire();
-        glEnable_(GL_DEPTH_TEST);
-    }
+    int frame = b->burst / BLAST_STEPS;
+    if (b->burst && frame < BLAST_FRAMES) draw_blast(frame, s.x, s.y + 1, cockpit ? 0.4f : classic ? 0 : -0.17f);
 
     glDisable_(GL_DEPTH_TEST);
     glEnable_(GL_BLEND);
@@ -827,11 +794,12 @@ static int set_up(void) {
 #undef X
     int ok = build(P_SPACE, screen_vertex, scene_code, space_fragment) & build(P_PICTURE, screen_vertex, "", picture_fragment)
            & build(P_ROAD, road_vertex, scene_code, road_fragment) & build(P_SHIP, ship_vertex, "", ship_fragment)
-           & build(P_FIRE, ship_vertex, "", fire_fragment) & build(P_DIAL, screen_vertex, "", dial_fragment) & build(P_BAR, screen_vertex, "", bar_fragment);
+           & build(P_BLAST, ship_vertex, "", blast_fragment) & build(P_DIAL, screen_vertex, "", dial_fragment) & build(P_BAR, screen_vertex, "", bar_fragment);
     if (!ok) return 0;
     glGenBuffers_(1, &road_buffer);
     glGenBuffers_(1, &stream);
     glGenTextures_(1, &scene_texture);
+    glGenTextures_(1, &sprite_texture);
     glGenTextures_(1, &dash_texture);
     glGenTextures_(1, &font_texture);
     static u32 font[64][128];
@@ -885,6 +853,15 @@ SDL_Texture *view3d_draw(int view, int w, int h) {
                 scene[y][x] = 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2];
             }
             upload(scene_texture, SCREEN_W, SEEN_THROUGH, scene, 1);
+            static u32 sprites[SHIP_HIGH + SHADOW_LONG][BLAST_FRAMES * SHIP_WIDE];
+            for (int f = 0; f < BLAST_FRAMES; f++) for (int x = 0; x < SHIP_WIDE; x++) {
+                for (int y = 0; y < SHIP_HIGH; y++) {
+                    const u8 *c = road.colours[road.blast[f][y][x]];
+                    sprites[y][f * SHIP_WIDE + x] = road.blast[f][y][x] ? 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2] : 0;
+                }
+                if (f < SHADOWS) for (int y = 0; y < SHADOW_LONG; y++) sprites[SHIP_HIGH + y][f * SHIP_WIDE + x] = road.shadow[f][y][x] ? 0xFFFFFFFF : 0;
+            }
+            upload(sprite_texture, BLAST_FRAMES * SHIP_WIDE, SHIP_HIGH + SHADOW_LONG, sprites, 0);
         }
         wide_half = SCREEN_HIGH / 2 * w / h;
         glBindFramebuffer_(GL_FRAMEBUFFER, multi_target);

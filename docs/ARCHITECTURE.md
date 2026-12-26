@@ -23,6 +23,8 @@ Lengths across are in the original's pixels at the ship: a block is 46 wide, and
 
 The original's road doesn't have a true perspective: it shrinks to nothing after eight rows. At z rows ahead of the ship the scale is (1/(1 + 0.42 z) - 0.2294) / 0.7706, fitted to TREKDAT.LZS, with the horizon on line 32 and the ship's ground on line 102. The classic camera uses the same formula, so its edges fall on the original's.
 
+The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps, while the ship's cubes fly apart.
+
 ## Useful addresses
 | DS | |
 |---|---|
@@ -37,6 +39,8 @@ The original's road doesn't have a true perspective: it shrinks to nothing after
 | 54A0, B14C | fuel and oxygen, 7530 = full |
 | 457C, 4578 | what went wrong; steps since the explosion |
 | 41D0 | the road's palette |
+| 065E | the ship's shadow, 5 masks of 29 x 9 for every 5 pixels of height |
+| AF44, AF46 | offset and segment of the ship's pictures: 29 columns of 24 pixels, 2D0 bytes each, 0-13 are the explosion |
 | 517E | segment of the backdrop with the dashboard |
 
 | Code | |
