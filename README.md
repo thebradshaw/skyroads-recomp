@@ -10,9 +10,11 @@ This is an early version: the original game, picture and sound, running without 
 |---|---|---|
 | Steer, speed up, slow down | Arrow keys | D-pad or left stick |
 | Jump | Space | A or right trigger |
-| Choose | Enter | Start |
-| Back | Esc | B or Back |
-| Pause | P | |
+| Choose in menus | Enter | A or Start |
+| Back in menus | Esc | B |
+| Leave a road | Esc | Start |
+| Pause | P | Back (View) |
+| Leave the game, from the main menu | Esc | Back (View) |
 | CRT look | F7 | |
 | Full screen | F11 or Alt+Enter | |
 

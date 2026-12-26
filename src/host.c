@@ -154,10 +154,13 @@ static void deliver_keys(void) {
     busy = 0;
 }
 
+static void note_screen(void);
+
 static void service(void) {
     fuel = FUEL;
     if (quitting) longjmp(quit_jmp, 1);
     if (in_tick) return;
+    note_screen();
     plat_pump();
     deliver_keys();
     double t = plat_time();
@@ -188,6 +191,19 @@ void host_clock(void) {
     u16 clock = host_peek(CLOCK);
     if (clock == last) host_idle();
     last = clock;
+}
+
+// ---- Where the game is ------------------------------------------------------
+
+static _Atomic int at_screen;               // read by the window's thread
+static int menu = ON_INTRO;
+
+int host_screen(void) { return at_screen; }
+void host_menu(int which) { menu = which == MAIN_MENU ? ON_MAIN_MENU : ON_OTHER_MENU; }
+
+static void note_screen(void) {             // the game only listens to the keyboard itself while flying
+    if (!(mem[9 * 4 + 2] | mem[9 * 4 + 3])) at_screen = menu;
+    else at_screen = host_peek(0x9602) == 3 ? ON_DEMO : ON_ROAD;
 }
 
 // ---- Sound Blaster ---------------------------------------------------------

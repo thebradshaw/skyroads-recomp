@@ -52,10 +52,23 @@ static u8 key_code(SDL_Scancode s, int *ext) {
 // ---- Actions: keys and buttons the player can choose ------------------------
 
 // Each action presses the key the original game uses for it.
-static const struct { u8 code, ext; } action_keys[A_COUNT] = {
-    {0x4B, 1}, {0x4D, 1}, {0x48, 1}, {0x50, 1}, {0x39, 0}, {0x1C, 0}, {0x01, 0},
+typedef struct { u8 code, ext; } DosKey;
+#define ENTER {0x1C, 0}
+#define ESCAPE {0x01, 0}
+static const DosKey action_keys[A_COUNT] = {{0x4B, 1}, {0x4D, 1}, {0x48, 1}, {0x50, 1}, {0x39, 0}, ENTER, ESCAPE, {0x19, 0}};
+
+// What a gamepad's buttons press on each screen. Only Start leaves a road and
+// only Back leaves the game, so that nobody does it by accident.
+enum { BUTTONS = A_COUNT - A_JUMP };
+static const DosKey button_keys[][BUTTONS] = {      // jump, start, back, pause
+    [ON_INTRO] = {ENTER, ENTER, ENTER, ENTER},
+    [ON_MAIN_MENU] = {ENTER, ENTER, {0}, ESCAPE},
+    [ON_OTHER_MENU] = {ENTER, ENTER, ESCAPE, ESCAPE},
+    [ON_ROAD] = {{0x39, 0}, ESCAPE, {0}, {0x19, 0}},
+    [ON_DEMO] = {ESCAPE, ESCAPE, ESCAPE, ESCAPE},
 };
-static u8 action_down[A_COUNT];
+static u8 action_down[A_COUNT], button_down[BUTTONS];
+static DosKey button_held[BUTTONS];                 // the key it pressed; the screen may change before it is let go
 
 static int pad_pressed(int b) {
     if (!pad || b < 0) return 0;
@@ -72,7 +85,12 @@ static void read_actions(void) {
         y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
     }
     for (int i = 0; i < A_COUNT; i++) {
-        int on = pad_pressed(cfg.pad[i][0]) || pad_pressed(cfg.pad[i][1]);
+        int button = pad_pressed(cfg.pad[i][0]) || pad_pressed(cfg.pad[i][1]), on = i < A_JUMP && button, b = i - A_JUMP;
+        if (b >= 0 && button != button_down[b]) {
+            button_down[b] = button;
+            if (button) button_held[b] = button_keys[host_screen()][b];
+            if (button_held[b].code) host_key(button_held[b].code, button_held[b].ext, button);
+        }
         for (int k = 0; k < 2; k++) {
             int c = cfg.key[i][k];
             on |= c > 0 && c < SDL_SCANCODE_COUNT && keys[c];
@@ -261,18 +279,15 @@ void plat_pump(void) {}
 void plat_video_lock(void) { SDL_LockMutex(video); }
 void plat_video_unlock(void) { SDL_UnlockMutex(video); }
 
-static void say(const char *what, const char *name) {
-    SDL_snprintf(note, sizeof note, "%s%.40s", what, name ? name : "unknown");
-    note_until = plat_time() + 4;
-}
-
 static int gamepad_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_JOYSTICK_ADDED && !SDL_IsGamepad(e->jdevice.which)) {
-        say("Unknown controller: ", SDL_GetJoystickNameForID(e->jdevice.which));
+        const char *name = SDL_GetJoystickNameForID(e->jdevice.which);
+        SDL_snprintf(note, sizeof note, "Can't use this controller: %.30s", name ? name : "unknown");
+        note_until = plat_time() + 4;
         return 1;
     }
     if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
-        if (!pad && (pad = SDL_OpenGamepad(e->gdevice.which))) say("Controller: ", SDL_GetGamepadName(pad));
+        if (!pad) pad = SDL_OpenGamepad(e->gdevice.which);
         return 1;
     }
     if (e->type != SDL_EVENT_GAMEPAD_REMOVED) return 0;

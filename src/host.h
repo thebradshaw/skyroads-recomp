@@ -19,6 +19,9 @@ void host_quit(int code);
 void host_picture(u32 *argb);                         // newest picture, SCREEN_W x SCREEN_H
 int host_quitting(void);
 void host_idle(void);                                 // show the picture and wait for the next tick
+enum { ON_INTRO, ON_MAIN_MENU, ON_OTHER_MENU, ON_ROAD, ON_DEMO };
+int host_screen(void);                                // which of them the game shows
+void host_menu(int menu);                             // tells that a menu waits for a key
 void host_clock(void);                                // the same, but only if the game's clock stands still
 u16 host_peek(u16 at);                                // a word of the game's data
 void host_poke(u16 at, u16 value);

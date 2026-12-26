@@ -34,6 +34,11 @@ const Patch patches[] = {
     {0x203C, "host_idle();"},                               // pause: until P is let go,
     {0x2050, "host_idle();"},                               // until any key is pressed,
     {0x2125, "host_idle();"},                               // and until all are let go
+    // Gamepad buttons mean different things in each menu.
+    {0x4FC2, "host_menu(MAIN_MENU);"},
+    {0x4CC0, "host_menu(OTHER_MENU);"},                     // Controls
+    {0x4DE8, "host_menu(OTHER_MENU);"},                     // Help
+    {0x52C5, "host_menu(OTHER_MENU);"},                     // choosing a road
     // Whatever the game's Controls menu says, play with the keys, which gamepads
     // press too. There is no DOS joystick or mouse, so the ship would not react.
     {0x0710, "if(R.ax==1||R.ax==2)R.ax=0;"},                // getting the device ready

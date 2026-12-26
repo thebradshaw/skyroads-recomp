@@ -1,19 +1,20 @@
 // The player's settings, kept as "name=value" lines in settings.ini in the save folder.
 #include "settings.h"
+#include <string.h>
 #include <stddef.h>
 #include <stdio.h>
 #include <stdlib.h>
 
-// SDL scancodes and gamepad buttons (south, or right trigger = jump).
-#define KEYS {{80}, {79}, {82}, {81}, {44}, {40, 88}, {41}}
-#define BUTTONS {{13, -1}, {14, -1}, {11, -1}, {12, -1}, {0, 101}, {6, -1}, {1, 4}}
+// SDL scancodes, and gamepad buttons: south or right trigger, start, east, back.
+#define KEYS {{80}, {79}, {82}, {81}, {44}, {40, 88}, {41}, {19}}
+#define BUTTONS {{13, -1}, {14, -1}, {11, -1}, {12, -1}, {0, 101}, {6, -1}, {1, -1}, {4, -1}}
 Settings cfg = {.key = KEYS, .pad = BUTTONS};
 
 static const struct { const char *name; size_t at; } numbers[] = {
     {"crt", offsetof(Settings, crt)}, {"fullscreen", offsetof(Settings, fullscreen)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
-static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back"};
+static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};
 static char path[1100];
 
 int settings_set(const char *line) {
@@ -35,7 +36,7 @@ int settings_set(const char *line) {
             cfg.key[i][1] = two ? b : 0;
             return 1;
         }
-        if (strncmp(name, "pad_", 4) == 0 && !strcmp(name + 4, actions[i])) {
+        if (strncmp(name, "button_", 7) == 0 && !strcmp(name + 7, actions[i])) {
             cfg.pad[i][0] = a;
             cfg.pad[i][1] = two ? b : -1;
             return 1;
@@ -59,6 +60,6 @@ void settings_save(void) {
     if (cfg.game[0]) fprintf(f, "game=%s\n", cfg.game);
     for (int i = 0; i < NUMBERS; i++) fprintf(f, "%s=%d\n", numbers[i].name, *(int *)((char *)&cfg + numbers[i].at));
     for (int i = 0; i < A_COUNT; i++) fprintf(f, "key_%s=%d,%d\n", actions[i], cfg.key[i][0], cfg.key[i][1]);
-    for (int i = 0; i < A_COUNT; i++) fprintf(f, "pad_%s=%d,%d\n", actions[i], cfg.pad[i][0], cfg.pad[i][1]);
+    for (int i = 0; i < A_COUNT; i++) fprintf(f, "button_%s=%d,%d\n", actions[i], cfg.pad[i][0], cfg.pad[i][1]);
     fclose(f);
 }
