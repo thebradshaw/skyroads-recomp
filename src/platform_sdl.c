@@ -261,8 +261,20 @@ void plat_pump(void) {}
 void plat_video_lock(void) { SDL_LockMutex(video); }
 void plat_video_unlock(void) { SDL_UnlockMutex(video); }
 
+static void say(const char *what, const char *name) {
+    SDL_snprintf(note, sizeof note, "%s%.40s", what, name ? name : "unknown");
+    note_until = plat_time() + 4;
+}
+
 static int gamepad_event(const SDL_Event *e) {
-    if (e->type == SDL_EVENT_GAMEPAD_ADDED) { if (!pad) pad = SDL_OpenGamepad(e->gdevice.which); return 1; }
+    if (e->type == SDL_EVENT_JOYSTICK_ADDED && !SDL_IsGamepad(e->jdevice.which)) {
+        say("Unknown controller: ", SDL_GetJoystickNameForID(e->jdevice.which));
+        return 1;
+    }
+    if (e->type == SDL_EVENT_GAMEPAD_ADDED) {
+        if (!pad && (pad = SDL_OpenGamepad(e->gdevice.which))) say("Controller: ", SDL_GetGamepadName(pad));
+        return 1;
+    }
     if (e->type != SDL_EVENT_GAMEPAD_REMOVED) return 0;
     if (pad && SDL_GetGamepadID(pad) == e->gdevice.which) {
         SDL_CloseGamepad(pad);
@@ -392,7 +404,7 @@ static int ask_for_game(void) {                 // until step 3 brings the launc
         SDL_RenderDebugText(renderer, 40, 190, "It has to be the freeware version.");
         SDL_SetRenderScale(renderer, 1, 1);
         SDL_RenderPresent(renderer);
-        if (!SDL_WaitEventTimeout(&e, 200)) continue;
+        if (!SDL_WaitEventTimeout(&e, 200) || gamepad_event(&e)) continue;
         if (e.type == SDL_EVENT_QUIT) return 0;
         if (e.type != SDL_EVENT_DROP_FILE) continue;
         if (data_set_source(e.drop.data)) {

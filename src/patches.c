@@ -34,5 +34,9 @@ const Patch patches[] = {
     {0x203C, "host_idle();"},                               // pause: until P is let go,
     {0x2050, "host_idle();"},                               // until any key is pressed,
     {0x2125, "host_idle();"},                               // and until all are let go
+    // Whatever the game's Controls menu says, play with the keys, which gamepads
+    // press too. There is no DOS joystick or mouse, so the ship would not react.
+    {0x0710, "if(R.ax==1||R.ax==2)R.ax=0;"},                // getting the device ready
+    {0x0755, "if(R.ax==1||R.ax==2)R.ax=0;"},                // reading it
 };
 const int patch_count = sizeof patches / sizeof *patches;
