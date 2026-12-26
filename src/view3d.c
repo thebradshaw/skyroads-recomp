@@ -146,7 +146,7 @@ static const char ship_vertex[] =
 static const char ship_fragment[] =
     "uniform float solid; varying vec3 normal, colour; varying float glow;\n"
     "void main() {\n"
-    "    vec3 n = normalize(normal) * (gl_FrontFacing ? -1.0 : 1.0);\n"      // pieces of the ship show their backs too
+    "    vec3 n = normalize(normal);\n"
     "    float day = 0.42 + 0.62 * max(dot(n, normalize(vec3(-0.35, 0.8, 0.45))), 0.0) + 0.22 * max(-n.z, 0.0);\n"
     "    float shine = pow(max(dot(n, normalize(vec3(-0.25, 0.75, 0.6))), 0.0), 24.0) * 0.6;\n"
     "    gl_FragColor = vec4(mix(colour * day + shine, colour, glow), solid);\n"
@@ -321,87 +321,112 @@ static void build_road(void) {
 
 // ---- The ship ----------------------------------------------------------------
 
-// Built from tubes with flat sides. x and y are in pixels of the original (y
-// not stretched), z forward from the point the game calls the ship's place.
+// Built from cubes, a little larger than the original's pixels. Its shape is a
+// few tubes and wings, given in those pixels: x and y from the middle and the
+// ground (y not stretched), z forward from the point the game calls the ship's place.
 typedef struct { float z, y, wide, up, down; } Section;
-enum { SHIP_ROOM = 1600 };
+typedef struct { float at[3]; float colour[4]; } Cube;
+enum { CUBES_X = 21, CUBES_Y = 14, CUBES_Z = 28, SHIP_ROOM = 16000, PIECES = 400 };
+static const float CUBE = 1.4f, CUBE_HIGH = 1.4f / TALL, TAIL = -29;
 static ShipVertex hull[SHIP_ROOM];
-static int hull_count;
+static Cube pieces[PIECES];                 // the outer cubes, thinned out, for when it bursts
+static int hull_count, piece_count;
 
-static void triangle(const float *a, const float *b, const float *c, const float *colour) {
-    float u[3], v[3], n[3];
-    for (int i = 0; i < 3; i++) { u[i] = b[i] - a[i]; v[i] = c[i] - a[i]; }
-    for (int i = 0; i < 3; i++) n[i] = u[(i + 1) % 3] * v[(i + 2) % 3] - u[(i + 2) % 3] * v[(i + 1) % 3];
-    float len = SDL_sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    if (len < 1e-4f || hull_count + 3 > SHIP_ROOM) return;
-    const float *p[3] = {a, b, c};
-    for (int i = 0; i < 3; i++) {
+enum { NOTHING, BLUE, STEEL, DARK, GLASS, GLINT, HEAT, EMBER, RING, PIPE, MATERIALS };
+static const float paint[MATERIALS][4] = {
+    [BLUE] = {0.45f, 0.71f, 0.85f}, [STEEL] = {0.28f, 0.52f, 0.73f}, [DARK] = {0.11f, 0.24f, 0.52f}, [GLASS] = {0.04f, 0.05f, 0.50f}, [GLINT] = {0.95f, 0.97f, 1.0f},
+    [HEAT] = {1.0f, 0.42f, 0.08f, 1}, [EMBER] = {0.86f, 0.12f, 0.03f, 1}, [RING] = {0.13f, 0.25f, 0.45f}, [PIPE] = {0.62f, 0.84f, 0.94f},
+};
+static u8 grid[CUBES_X + 2][CUBES_Y + 2][CUBES_Z + 2];     // with an empty border
+
+static float noise(int n) { n = (n << 13) ^ n; return 1 - ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7FFFFFFF) / 1073741824.f; }
+
+// How far out a point is in a tube: below 1 is inside.
+static float in_tube(const Section *s, int sections, float x, float y, float z) {
+    for (int i = 1; i < sections; i++) {
+        if (z < s[i - 1].z || z >= s[i].z) continue;
+        float t = (z - s[i - 1].z) / (s[i].z - s[i - 1].z);
+        #define AT(part) (s[i - 1].part + (s[i].part - s[i - 1].part) * t)
+        float dy = y - AT(y), across = x / AT(wide), up = dy / (dy > 0 ? AT(up) : AT(down));
+        #undef AT
+        return across * across + up * up;
+    }
+    return 9;
+}
+
+static int material(float x, float y, float z) {
+    static const Section body[] = {{-26, 5.2f, 5.4f, 4.4f, 3.8f}, {-20, 5.6f, 7.0f, 5.0f, 4.4f}, {-8, 5.4f, 6.4f, 4.8f, 3.8f}, {2, 4.4f, 4.4f, 3.2f, 2.8f}, {10, 3.6f, 1.6f, 1.4f, 1.4f}};
+    static const Section nozzle[] = {{-29, 5.4f, 3.7f, 3.1f, 3.1f}, {-25, 5.4f, 3.7f, 3.1f, 3.1f}};
+    static const Section cabin[] = {{-16, 9.4f, 2.6f, 2.4f, 2}, {-11, 9.8f, 3.6f, 3.6f, 3}, {-5, 8.8f, 3.4f, 3.2f, 3}, {1, 6.8f, 1.6f, 1.4f, 2}};
+    static const Section pod[] = {{-28, 4.4f, 3.9f, 3.1f, 3.1f}, {-22, 4.4f, 4.3f, 3.4f, 3.3f}, {-12, 4.4f, 3.8f, 3.0f, 2.9f}, {-4, 4.2f, 1.6f, 1.3f, 1.3f}};
+    x = SDL_fabsf(x);
+    if (in_tube(cabin, 4, x, y, z) < 1) return y > 11.2f && z > -12.5f && z < -10.5f && x < 0.8f ? GLINT : GLASS;
+    float r = in_tube(nozzle, 2, x, y, z);
+    if (r < 1) return r < 0.35f && z < -27 ? NOTHING : r < 0.35f ? RING : PIPE;
+    r = in_tube(pod, 4, x - 10.6f, y, z);
+    if (r < 1) {
+        if (z < -26.6f && r < 0.62f) return NOTHING;        // the engine sits a little inside
+        if (z < -25 && r < 0.62f) return r < 0.2f ? HEAT : EMBER;
+        if (z < -26.6f) return RING;
+        return y < 3.2f ? DARK : z > -20 && z < -18 ? PIPE : STEEL;
+    }
+    if (in_tube(body, 5, x, y, z) < 1) return y < 3.8f ? DARK : x < 0.8f && z > -3 ? PIPE : y > 8 || z > 2 ? BLUE : STEEL;
+    if (x > 4 && x < 11 && y > 4.4f && y < 6.7f && z > -24 && z < -1 - (x - 4) * 1.4f) return z > -3.5f - (x - 4) * 1.4f ? PIPE : BLUE;      // wings
+    if (x > 4.6f && x < 6.2f && y > 8 && y < 12.6f && z > -24 && z < -14 - (y - 8) * 1.4f) return y > 11.4f ? PIPE : STEEL;                    // fins
+    return NOTHING;
+}
+
+static void face(const float *middle, int axis, int side, const float *colour) {
+    static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
+    static const float half[3] = {CUBE / 2, CUBE_HIGH / 2, CUBE / 2};
+    if (hull_count + 6 > SHIP_ROOM) { SDL_Log("The ship has too many cubes"); return; }
+    for (int i = 0; i < 6; i++) {
         ShipVertex *o = &hull[hull_count++];
-        for (int k = 0; k < 3; k++) { o->at[k] = p[i][k]; o->normal[k] = n[k] / len; }
-        o->at[3] = 1;
-        o->normal[3] = 0;
+        *o = (ShipVertex){.at = {middle[0], middle[1], middle[2], 1}};
+        int a = (axis + 1) % 3, b = (axis + 2) % 3;
+        o->at[axis] += side * half[axis];
+        o->at[a] += corner[i][0] * half[a];
+        o->at[b] += corner[i][1] * half[b];
+        o->normal[axis] = side;
         memcpy(o->colour, colour, sizeof o->colour);
     }
 }
 
-static void tube(float x, const Section *s, int sections, int sides, const float *over, const float *below, const float *back) {
-    float ring[2][16][3];
-    for (int i = 0; i < sections; i++) {
-        for (int k = 0; k < sides; k++) {
-            float a = 2 * SDL_PI_F * (k + 0.5f) / sides, c = SDL_cosf(a), h = SDL_sinf(a);
-            float *p = ring[i & 1][k];
-            p[0] = x + c * s[i].wide;
-            p[1] = s[i].y + h * (h > 0 ? s[i].up : s[i].down);
-            p[2] = s[i].z;
+static void build_ship(void) {
+    #define PLACE(i, j, k) {((i) - (CUBES_X + 1) / 2) * CUBE, ((j) - 0.5f) * CUBE_HIGH, TAIL + ((k) - 0.5f) * CUBE}
+    for (int i = 1; i <= CUBES_X; i++) for (int j = 1; j <= CUBES_Y; j++) for (int k = 1; k <= CUBES_Z; k++) {
+        float p[3] = PLACE(i, j, k);
+        grid[i][j][k] = material(p[0], p[1], p[2]);
+    }
+    int outer = 0;
+    for (int i = 1; i <= CUBES_X; i++) for (int j = 1; j <= CUBES_Y; j++) for (int k = 1; k <= CUBES_Z; k++) {
+        int m = grid[i][j][k], seen = 0;
+        if (!m) continue;
+        float middle[3] = PLACE(i, j, k), colour[4], shade = 1 + 0.07f * noise(SDL_abs(i - (CUBES_X + 1) / 2) * 31 + j * 57 + k * 131);
+        for (int n = 0; n < 4; n++) colour[n] = paint[m][n] * (n < 3 ? shade : 1);
+        for (int axis = 0; axis < 3; axis++) for (int side = -1; side <= 1; side += 2) {
+            int at[3] = {i, j, k}, around = 0;
+            at[axis] += side;
+            if (grid[at[0]][at[1]][at[2]]) continue;
+            for (int n = 1; n < 3; n++) for (int d = -1; d <= 1; d += 2) {      // corners get less light
+                int beside[3] = {at[0], at[1], at[2]}, o = (axis + n) % 3;
+                beside[o] += d;
+                around += beside[0] >= 0 && beside[1] >= 0 && beside[2] >= 0 && beside[0] < CUBES_X + 2 && beside[1] < CUBES_Y + 2 && beside[2] < CUBES_Z + 2 && grid[beside[0]][beside[1]][beside[2]];
+            }
+            float lit[4] = {colour[0] * (1 - 0.13f * around), colour[1] * (1 - 0.13f * around), colour[2] * (1 - 0.13f * around), colour[3]};
+            face(middle, axis, side, colour[3] ? colour : lit);
+            seen = 1;
         }
-        float (*now)[3] = ring[i & 1], (*old)[3] = ring[~i & 1], centre[3] = {x, s[i].y, s[i].z};
-        for (int k = 0; k < sides; k++) {
-            int n = (k + 1) % sides;
-            const float *colour = SDL_sinf(2 * SDL_PI_F * (k + 1.f) / sides) > -0.1f ? over : below;
-            if (i == 0) { triangle(centre, now[n], now[k], back); continue; }
-            triangle(old[k], old[n], now[n], colour);
-            triangle(old[k], now[n], now[k], colour);
+        if (seen && outer++ % 4 == 0 && piece_count < PIECES) {
+            Cube *c = &pieces[piece_count++];
+            memcpy(c->at, middle, sizeof c->at);
+            memcpy(c->colour, colour, sizeof c->colour);
         }
     }
-}
-
-static void plate(const float p[4][3], float thick, const float *over, const float *below) {
-    float q[4][3];
-    memcpy(q, p, sizeof q);
-    for (int i = 0; i < 4; i++) q[i][1] -= thick;
-    for (int s = -1; s <= 1; s += 2) {              // both sides of the ship
-        float a[4][3], b[4][3];
-        for (int i = 0; i < 4; i++) for (int k = 0; k < 3; k++) { a[i][k] = p[i][k] * (k ? 1 : s); b[i][k] = q[i][k] * (k ? 1 : s); }
-        #define TRI(x, y, z, c) (s > 0 ? triangle(x, y, z, c) : triangle(x, z, y, c))
-        TRI(a[0], a[1], a[2], over); TRI(a[0], a[2], a[3], over);
-        TRI(b[0], b[2], b[1], below); TRI(b[0], b[3], b[2], below);
-        for (int i = 0; i < 4; i++) { int n = (i + 1) % 4; TRI(a[i], b[i], b[n], over); TRI(a[i], b[n], a[n], over); }
-        #undef TRI
-    }
+    #undef PLACE
 }
 
 static const float POD_X = 10.6f, POD_Y = 4.4f, POD_Z = -27;
-
-static void build_ship(void) {
-    static const float blue[4] = {0.42f, 0.68f, 0.82f}, steel[4] = {0.27f, 0.50f, 0.70f}, dark[4] = {0.10f, 0.22f, 0.48f};
-    static const float glass[4] = {0.03f, 0.04f, 0.42f}, heat[4] = {1.0f, 0.24f, 0.05f, 1}, ring[4] = {0.16f, 0.30f, 0.50f}, pipe[4] = {0.55f, 0.78f, 0.90f};
-    static const Section body[] = {{-26, 5.2f, 5.0f, 4.2f, 3.6f}, {-20, 5.6f, 6.8f, 5.0f, 4.2f}, {-8, 5.4f, 6.4f, 5.0f, 3.8f}, {2, 4.4f, 4.2f, 3.2f, 2.8f}, {9, 3.4f, 1.2f, 1.0f, 1.0f}};
-    static const Section nozzle[] = {{-28.5f, 5.0f, 3.4f, 2.9f, 2.9f}, {-25, 5.0f, 4.1f, 3.5f, 3.5f}};
-    static const Section core[] = {{-28.7f, 5.0f, 1.9f, 1.6f, 1.6f}, {-28, 5.0f, 1.9f, 1.6f, 1.6f}};
-    static const Section cabin[] = {{-15, 9.4f, 1.6f, 1.6f, 1}, {-11, 9.6f, 3.4f, 3.7f, 1}, {-5, 8.8f, 3.2f, 3.2f, 1}, {1, 6.8f, 1.2f, 0.8f, 1}};
-    static const Section pod[] = {{-27, 4.4f, 3.1f, 2.5f, 2.5f}, {-23, 4.4f, 4.0f, 3.2f, 3.1f}, {-12, 4.4f, 3.6f, 2.9f, 2.8f}, {-5, 4.2f, 1.2f, 1.0f, 1.0f}};
-    static const Section flare[] = {{-27.2f, 4.4f, 2.7f, 2.1f, 2.1f}, {-26.9f, 4.4f, 2.7f, 2.1f, 2.1f}};
-    tube(0, body, 5, 8, blue, dark, steel);
-    tube(0, nozzle, 2, 10, pipe, steel, pipe);
-    tube(0, core, 2, 10, ring, ring, ring);
-    tube(0, cabin, 4, 8, glass, glass, glass);
-    for (int s = -1; s <= 1; s += 2) {
-        tube(s * POD_X, pod, 4, 8, steel, dark, ring);
-        tube(s * POD_X, flare, 2, 8, heat, heat, heat);
-    }
-    plate((float[4][3]){{4, 6.6f, -23}, {4, 6.2f, -1}, {11, 5.4f, -11}, {11, 5.6f, -24}}, 1.6f, blue, dark);
-    plate((float[4][3]){{4.4f, 9.2f, -21}, {4.9f, 9.0f, -13}, {6.4f, 12.6f, -21}, {6.2f, 12.8f, -24}}, 0.7f, pipe, steel);
-}
 
 // ---- Drawing -----------------------------------------------------------------
 
@@ -433,32 +458,46 @@ static void ship_format(int on) {
     }
 }
 
-static float noise(int n) { n = (n << 13) ^ n; return 1 - ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7FFFFFFF) / 1073741824.f; }
+static int whole_ship(const Pose *pose, ShipVertex *out) {
+    for (int i = 0; i < hull_count; i++) {
+        out[i] = hull[i];
+        turn(pose, hull[i].at, out[i].at, 1);
+        turn(pose, hull[i].normal, out[i].normal, 0);
+    }
+    return hull_count;
+}
+
+static int burst_ship(const Pose *pose, float burst, ShipVertex *out) {     // every cube flies its own way
+    static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
+    int count = 0;
+    float burnt = 1 / (1 + burst * 0.015f);
+    for (int i = 0; i < piece_count; i++) {
+        const Cube *c = &pieces[i];
+        float middle[3];
+        turn(pose, c->at, middle, 1);
+        for (int k = 0; k < 3; k++) {
+            float from = (c->at[k] - (k == 1 ? 5 : k == 2 ? -14 : 0)) * 0.16f;
+            middle[k] += burst * (from + noise(i * 3 + k) * 1.4f + (k == 1 ? 1.3f - burst * 0.05f : 0)) / (k == 2 ? ROW : 1);
+        }
+        Pose spin = {.bank = pose->bank + noise(i) * burst * 0.35f, .nose = pose->nose + noise(i + 999) * burst * 0.35f};
+        for (int f = 0; f < 6; f++) for (int j = 0; j < 6; j++) {
+            float p[3], n[3] = {0}, q[3];
+            int axis = f / 2, side = f & 1 ? 1 : -1;
+            p[axis] = side; p[(axis + 1) % 3] = corner[j][0]; p[(axis + 2) % 3] = corner[j][1];
+            n[axis] = side;
+            turn(&spin, p, q, 0);
+            ShipVertex *o = &out[count++];
+            *o = (ShipVertex){.at = {middle[0] + q[0] * CUBE * 0.95f, middle[1] + q[1] * CUBE_HIGH * 0.95f, middle[2] + q[2] * CUBE * 0.95f / ROW, 1}};
+            turn(&spin, n, o->normal, 0);
+            for (int k = 0; k < 4; k++) o->colour[k] = c->colour[k] * (k < 3 ? burnt : 1);
+        }
+    }
+    return count;
+}
 
 static void draw_ship(const Pose *pose, float burst, int hidden) {
     static ShipVertex out[SHIP_ROOM];
-    int count = 0;
-    for (int i = 0; i < hull_count; i += 3) {
-        if (burst > 0 && i % 9) continue;                   // fewer pieces look better
-        float push[3] = {0};
-        if (burst > 0) for (int k = 0; k < 3; k++) {        // each piece flies its own way
-            float from = (hull[i].at[k] - (k == 1 ? 5 : k == 2 ? -14 : 0)) * 0.16f;
-            push[k] = burst * (from + noise(i * 3 + k) * 1.5f + (k == 1 ? 1.3f - burst * 0.05f : 0));
-        }
-        Pose piece = *pose;
-        if (burst > 0) { piece.bank += noise(i) * burst * 0.1f; piece.nose += noise(i + 1) * burst * 0.1f; }
-        for (int j = i; j < i + 3; j++) {
-            ShipVertex *o = &out[count++];
-            *o = hull[j];
-            turn(&piece, hull[j].at, o->at, 1);
-            o->at[0] += push[0];
-            o->at[1] += push[1];
-            o->at[2] += push[2] / ROW;
-            turn(&piece, hull[j].normal, o->normal, 0);
-            float burnt = burst > 0 ? 1 / (1 + burst * 0.03f) : 1;
-            for (int k = 0; k < 3; k++) o->colour[k] *= burnt;
-        }
-    }
+    int count = burst > 0 ? burst_ship(pose, burst, out) : whole_ship(pose, out);
     send(out, count, sizeof *out);
     ship_format(1);
     use(P_SHIP);
