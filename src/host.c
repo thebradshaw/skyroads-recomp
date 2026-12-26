@@ -206,6 +206,88 @@ static void note_screen(void) {             // the game only listens to the keyb
     else at_screen = host_peek(0x9602) == 3 ? ON_DEMO : ON_ROAD;
 }
 
+// ---- Roads for the 3D view ----------------------------------------------------
+
+enum { FIRST_DASH_COLOUR = 97, FIRST_SCENE_COLOUR = 143, TEXT_COLOUR = 99, COLOURS = 0x41D0, CELLS = 0x1638, STEP_TICKS = 5 };
+static Road road;                           // these three are handed over under the video lock
+static Step before, latest;
+static int roads;
+static u8 dash_top[SCREEN_W];              // where the dashboard begins in each column
+
+static Step read_step(void) {
+    Step s = {.time = next_tick - pit.divisor / PIT_HZ};
+    s.z = host_peek(0x962A) + host_peek(0x9628) / 65536.0;
+    s.x = (host_peek(0xAF2C) - 0x8000) / 128.f;
+    s.y = (host_peek(0xAF3C) - 0x2800) / 128.f;
+    s.speed = host_peek(0x54B8) / (float)0x2AAA;
+    s.fuel = host_peek(0x54A0) / 30000.f;
+    s.air = host_peek(0xB14C) / 30000.f;
+    s.state = host_peek(0x457C);
+    s.burst = host_peek(0x4578);
+    s.jump_help = host_peek(0x4568) != 0;
+    return s;
+}
+
+void host_road(int event) {
+    static int finished;
+    plat_video_lock();
+    if (event == ROAD_READY) {
+        finished = 0;
+        road.id = ++roads;
+        road.length = host_peek(0x41CE);
+        if (road.length > ROAD_ROWS) road.length = ROAD_ROWS;
+        road.gravity = (host_peek(0x456E) - 3) * 100;
+        for (int i = 0; i < ROAD_ROWS * ROAD_COLUMNS; i++) road.cells[i / ROAD_COLUMNS][i % ROAD_COLUMNS] = i / ROAD_COLUMNS < road.length ? host_peek(CELLS + i * 2) : 0;
+        for (int i = 0; i < 768; i++) { u8 v = r8(DATA_SEG * 16, COLOURS + i); road.colours[i / 3][i % 3] = v << 2 | v >> 4; }
+        for (int i = 0; i < SCREEN_W * SCREEN_H; i++) road.scene[i / SCREEN_W][i % SCREEN_W] = r8(host_peek(0x517E) * 16, i);
+        for (int x = 0; x < SCREEN_W; x++) {
+            int y = 100;
+            while (y < SCREEN_H && (road.scene[y][x] < FIRST_DASH_COLOUR || road.scene[y][x] >= FIRST_SCENE_COLOUR)) y++;
+            dash_top[x] = y;
+        }
+        before = latest = (Step){.time = now(), .z = 3, .fuel = 1, .air = 1};
+    } else if (event == ROAD_LEFT) road.id = 0;
+    else if (event == ROAD_FINISHED) finished = 1;
+    else if (road.id) {
+        Step s = read_step();
+        if (finished) { s.finished = finished++; s.y = latest.y; }  // the game drops the ship out of sight
+        before = latest;
+        latest = s;
+        if (latest.z < before.z) before = latest;
+    }
+    plat_video_unlock();
+}
+
+int host_road_steps(Step *b, Step *l, float *light) {
+    plat_video_lock();
+    int id = road.id, now_sum = 0, full = 0;
+    *b = before;
+    *l = latest;
+    for (int i = FIRST_SCENE_COLOUR; i < 252; i++)
+        for (int k = 0; k < 3; k++) { now_sum += shown_dac[i * 3 + k]; full += road.colours[i][k] >> 2; }
+    *light = full ? now_sum / (float)full : 1;
+    if (*light > 1) *light = 1;
+    plat_video_unlock();
+    return id;
+}
+
+void host_road_info(Road *out) {
+    plat_video_lock();
+    *out = road;
+    plat_video_unlock();
+}
+
+void host_dashboard(u32 *out) {
+    plat_video_lock();
+    for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {
+        u8 behind = ((u8 *)road.scene)[i], c = shown[i];
+        int part = i / SCREEN_W >= dash_top[i % SCREEN_W], words = c == TEXT_COLOUR && i < SEEN_THROUGH * SCREEN_W;
+        const u8 *d = shown_dac + (part && c && c < 72 ? behind : c) * 3;    // the road is drawn over its edge
+        out[i] = part || words ? 0xFF000000 | d[0] << 18 | d[1] << 10 | d[2] << 2 : 0;
+    }
+    plat_video_unlock();
+}
+
 // ---- Sound Blaster ---------------------------------------------------------
 
 // Only what the game uses: the reset, and playing one block of memory by DMA.

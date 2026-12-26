@@ -4,6 +4,7 @@
 #include "host.h"
 #include "recomp.h"
 #include "settings.h"
+#include "view3d.h"
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -12,6 +13,7 @@ static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_AudioStream *audio;
 static SDL_Gamepad *pad;
+static int have_3d;
 
 // ---- Keyboard: SDL scancodes to the set-1 codes a DOS keyboard sends ------
 
@@ -123,10 +125,22 @@ static void other_key(SDL_Scancode s, int down) {
 static char note[64];
 static double note_until;
 
+static void say(const char *name, const char *value) {
+    SDL_snprintf(note, sizeof note, "%s: %s", name, value);
+    note_until = plat_time() + 2;
+}
+
 static void toggle(const char *name, int *setting) {
     *setting = !*setting;
-    SDL_snprintf(note, sizeof note, "%s: %s", name, *setting ? "on" : "off");
-    note_until = plat_time() + 2;
+    say(name, *setting ? "on" : "off");
+    settings_save();
+}
+
+static void next_view(void) {
+    static const char *const names[VIEW_COUNT] = {"chase", "cockpit", "classic in 3D", "original"};
+    if (!have_3d) { say("View", "3D needs a newer graphics driver"); return; }
+    cfg.view = (cfg.view + 1) % VIEW_COUNT;
+    say("View", names[cfg.view]);
     settings_save();
 }
 
@@ -139,6 +153,8 @@ static void full_screen(int on) {
 static void hot_key(SDL_KeyboardEvent *k) {
     if (k->scancode == SDL_SCANCODE_F11 || (k->scancode == SDL_SCANCODE_RETURN && (k->mod & SDL_KMOD_ALT))) full_screen(!cfg.fullscreen);
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F7) toggle("CRT look", &cfg.crt);
+    else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F5) next_view();
+    else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F6) toggle("Wide screen", &cfg.wide);
 }
 
 // ---- Picture ----------------------------------------------------------------
@@ -214,14 +230,22 @@ static void curved(SDL_Texture *t, const SDL_FRect *dst, const SDL_FRect *part, 
     SDL_RenderGeometry(renderer, t, vx, (N + 1) * (N + 1), index, n);
 }
 
-static int draw_crt(int w, const SDL_FRect *dst) {
-    if (!sharp) sharp = target(SCREEN_W * 4, SCREEN_H * 4);
-    if (!glow) glow = target(SCREEN_W / 4 + 1, SCREEN_H / 4);
+static int draw_crt(SDL_Texture *picture, const SDL_FRect *dst) {
+    static int have_w;
+    int w = (int)(SCREEN_H * 1.2f * dst->w / dst->h + 0.5f);      // wider for a wide picture
+    if (w != have_w) {
+        if (sharp) SDL_DestroyTexture(sharp);
+        if (glow) SDL_DestroyTexture(glow);
+        sharp = glow = NULL;
+        have_w = w;
+    }
+    if (!sharp) sharp = target(w * 4, SCREEN_H * 4);
+    if (!glow) glow = target(w / 4 + 1, SCREEN_H / 4);
     if (!sharp || !glow || !make_mask((int)dst->w, (int)dst->h)) return 0;
-    SDL_FRect src = {0, 0, w, SCREEN_H}, big = {0, 0, w * 4, SCREEN_H * 4}, small = {0, 0, w / 4.f, SCREEN_H / 4};
-    SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+    SDL_FRect big = {0, 0, w * 4, SCREEN_H * 4}, small = {0, 0, w / 4.f, SCREEN_H / 4};
+    SDL_SetTextureScaleMode(picture, picture == texture ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
     SDL_SetRenderTarget(renderer, sharp);
-    SDL_RenderTexture(renderer, texture, &src, &big);
+    SDL_RenderTexture(renderer, picture, NULL, &big);
     SDL_SetRenderTarget(renderer, glow);
     SDL_SetTextureBlendMode(sharp, SDL_BLENDMODE_NONE);
     SDL_RenderTexture(renderer, sharp, &big, &small);
@@ -235,22 +259,35 @@ static int draw_crt(int w, const SDL_FRect *dst) {
     return 1;
 }
 
+static SDL_FRect largest(int ow, int oh, float ratio) {
+    float w = ow, h = ow / ratio;
+    if (h > oh) { h = oh; w = oh * ratio; }
+    return (SDL_FRect){SDL_floorf((ow - w) / 2), SDL_floorf((oh - h) / 2), SDL_floorf(w), SDL_floorf(h)};
+}
+
 static void draw(void) {
     static u32 frame[SCREEN_W * SCREEN_H];
-    int w = SCREEN_W, ow, oh;
-    host_picture(frame);
-    SDL_Rect area = {0, 0, w, SCREEN_H};
-    SDL_UpdateTexture(texture, &area, frame, w * 4);
+    int ow, oh;
     SDL_GetRenderOutputSize(renderer, &ow, &oh);
     // The original's 320x200 picture filled a 4:3 screen, so a pixel is 1.2 times as high as it is wide.
-    float ratio = w / (SCREEN_H * 1.2f), dw = ow, dh = ow / ratio;
-    if (dh > oh) { dh = oh; dw = oh * ratio; }
-    SDL_FRect src = {0, 0, w, SCREEN_H}, dst = {SDL_floorf((ow - dw) / 2), SDL_floorf((oh - dh) / 2), SDL_floorf(dw), SDL_floorf(dh)};
+    SDL_FRect dst = largest(ow, oh, 4 / 3.f);
+    SDL_Texture *picture = NULL;
+    if (have_3d && cfg.view != VIEW_ORIGINAL) {
+        SDL_FRect wide = cfg.wide ? largest(ow, oh, SDL_clamp(ow / (float)oh, 4 / 3.f, 2.4f)) : dst;
+        picture = view3d_draw(cfg.view, (int)wide.w, (int)wide.h);
+        if (picture) dst = wide;
+    }
+    if (!picture) {
+        host_picture(frame);
+        SDL_UpdateTexture(texture, NULL, frame, SCREEN_W * 4);
+        picture = texture;
+    }
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
-    if (!cfg.crt || !draw_crt(w, &dst)) {
-        if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_PIXELART)) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
-        SDL_RenderTexture(renderer, texture, &src, &dst);
+    if (!cfg.crt || !draw_crt(picture, &dst)) {
+        if (picture != texture) SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_NEAREST);
+        else if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_PIXELART)) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+        SDL_RenderTexture(renderer, picture, NULL, &dst);
     }
     if (plat_time() < note_until) {
         float k = SDL_max(1, oh / 360);
@@ -310,12 +347,14 @@ static void events(void) {
             hot_key(&e.key);
             other_key(e.key.scancode, 1);
             break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) next_view(); break;
         case SDL_EVENT_KEY_UP: other_key(e.key.scancode, 0); break;
         case SDL_EVENT_RENDER_TARGETS_RESET: case SDL_EVENT_RENDER_DEVICE_RESET:
             if (sharp) SDL_DestroyTexture(sharp);
             if (glow) SDL_DestroyTexture(glow);
             if (mask) SDL_DestroyTexture(mask);
             sharp = glow = mask = NULL;
+            view3d_reset();
             break;
     }
     read_actions();
@@ -339,8 +378,13 @@ void plat_init(const Options *o) {
     if (!SDL_Init(SDL_INIT_VIDEO)) fatal("Could not start the display: %s", SDL_GetError());
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_WindowFlags f = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    if (!SDL_CreateWindowAndRenderer("SkyRoads", 960, 720, f, &window, &renderer))
-        fatal("Could not open a window: %s", SDL_GetError());
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");      // the 3D view needs it
+    if (!SDL_CreateWindowAndRenderer("SkyRoads", 1280, 720, f, &window, &renderer)) {
+        SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
+        if (!SDL_CreateWindowAndRenderer("SkyRoads", 960, 720, f, &window, &renderer))
+            fatal("Could not open a window: %s", SDL_GetError());
+    }
+    have_3d = view3d_init(window, renderer);
     SDL_SetRenderVSync(renderer, 1);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);
     video = SDL_CreateMutex();

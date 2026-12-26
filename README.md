@@ -2,7 +2,7 @@
 
 A native port of **SkyRoads** (1993) and **SkyRoads Xmas Special** by Bluemoon Interactive, for Windows and Linux. The original program is translated from your own copy each time you play.
 
-This is an early version: the original game, picture and sound, running without DOSBox. The new 3D view, launcher, soundtrack and other extras come next.
+This is an early version. The original game runs without DOSBox, and roads can be shown in a new widescreen 3D view that is as smooth as your display, with the original's exact handling. The launcher, new soundtrack and other extras come next.
 
 **To play:** put the ZIP of the original freeware SkyRoads or SkyRoads Xmas Special next to the program and start it, or drop the ZIP on its window. None of the game's files or code is in this repository.
 
@@ -15,10 +15,14 @@ This is an early version: the original game, picture and sound, running without 
 | Leave a road | Esc | Start |
 | Pause | P | Back (View) |
 | Leave the game, from the main menu | Esc | Back (View) |
+| Next view: chase, cockpit, classic in 3D, original | F5 | Y |
+| Wide screen on or off | F6 | |
 | CRT look | F7 | |
 | Full screen | F11 or Alt+Enter | |
 
 Progress and `settings.ini` are kept in your user folder. `skyroads GAME SAVE_FOLDER` uses other places.
+
+The 3D view needs a graphics driver with OpenGL 2.1. Without one the game shows the original picture.
 
 ## Building
 

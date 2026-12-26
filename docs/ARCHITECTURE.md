@@ -14,6 +14,15 @@ The timer interrupts 180 times a second. Every fifth one moves the game's clock 
 
 Waiting loops are patched to sleep (`host_clock`, `host_idle`). Set `SKYROADS_POLLS=1` to have the program name loops that still spin.
 
+## The 3D view
+The game keeps running and drawing its own picture. `host_road`, called from patches, copies the road's blocks, colours and backdrop when a road starts, and the ship's place at every step. `src/view3d.c` moves the ship between the last two steps, so it follows the display's rate while the physics stay at 36 steps a second; the picture is up to one step (28 ms) behind.
+
+It draws with OpenGL 2.1 in a context of its own, into a texture that belongs to SDL's renderer. Without OpenGL the program falls back to the original picture. The dashboard and "Road Completed" are cut out of the original's picture (`host_dashboard`).
+
+Lengths across are in the original's pixels at the ship: a block is 46 wide, and 20 or 40 high. Heights are stretched by 1.2, because those pixels weren't square. The original never says how long a block is; `ROW` is a guess that looks right.
+
+The original's road doesn't have a true perspective: it shrinks to nothing after eight rows. At z rows ahead of the ship the scale is (1/(1 + 0.42 z) - 0.2294) / 0.7706, fitted to TREKDAT.LZS, with the horizon on line 32 and the ship's ground on line 102. The classic camera uses the same formula, so its edges fall on the original's.
+
 ## Useful addresses
 | DS | |
 |---|---|
@@ -23,7 +32,12 @@ Waiting loops are patched to sleep (`host_clock`, `host_idle`). Set `SKYROADS_PO
 | 54B8, 9342, 4576 | speeds: forward, up, sideways |
 | 933C, 9600, 5488 | input: speed up or down, steer, jump |
 | 933E | road number, 0 to 29 |
-| 1638 | the unpacked road, 7 words a row |
+| 1638 | the unpacked road, 7 words a row: bits 0-3 colour of the ground, 4-7 of the block's top, 8-11 kind (1 tunnel, 2 low block, 3 with a tunnel, 4 high block, 5 with a tunnel) |
+| 41CE | rows in the road |
+| 54A0, B14C | fuel and oxygen, 7530 = full |
+| 457C, 4578 | what went wrong; steps since the explosion |
+| 41D0 | the road's palette |
+| 517E | segment of the backdrop with the dashboard |
 
 | Code | |
 |---|---|

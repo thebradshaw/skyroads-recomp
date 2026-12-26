@@ -39,6 +39,11 @@ const Patch patches[] = {
     {0x4CC0, "host_menu(OTHER_MENU);"},                     // Controls
     {0x4DE8, "host_menu(OTHER_MENU);"},                     // Help
     {0x52C5, "host_menu(OTHER_MENU);"},                     // choosing a road
+    // What the 3D view needs to know.
+    {0x2C35, "host_road(ROAD_READY);"},                     // drawn, about to fade in
+    {0x0BE3, "host_road(ROAD_STEP);"},                      // drawing a picture of the road
+    {0x0E58, "host_road(ROAD_FINISHED);"},                  // flying on after the end
+    {0x2CA5, "host_road(ROAD_LEFT);"},                      // faded out
     // Whatever the game's Controls menu says, play with the keys, which gamepads
     // press too. There is no DOS joystick or mouse, so the ship would not react.
     {0x0710, "if(R.ax==1||R.ax==2)R.ax=0;"},                // getting the device ready

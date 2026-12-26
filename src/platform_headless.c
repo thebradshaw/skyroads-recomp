@@ -2,7 +2,8 @@
 // Script lines on standard input: "<seconds> down|up <scancode>",
 // "<seconds> shot <file.ppm>", "<seconds> film <folder>" (a picture whenever it
 // changes, "-" to stop), "<seconds> poke <offset>=<value>" (a word in the game's
-// data segment), "<seconds> peek <offset>" and "<seconds> quit".
+// data segment), "<seconds> peek <offset>", "<seconds> dump <file>" (all memory)
+// and "<seconds> quit".
 #include "host.h"
 #include "recomp.h"
 #include <stdarg.h>
@@ -64,6 +65,7 @@ void plat_pump(void) {
         if (!strcmp(verb, "quit")) { host_quit(0); next_at = 1e18; return; }
         if (!strcmp(verb, "shot")) { static u32 px[SCREEN_W * SCREEN_H]; host_picture(px); save(arg, px); }
         else if (!strcmp(verb, "film")) strcpy(film, strcmp(arg, "-") ? arg : "");
+        else if (!strcmp(verb, "dump")) { FILE *f = fopen(arg, "wb"); if (f) { fwrite(mem, 1, MEM_SIZE, f); fclose(f); } }
         else if (!strcmp(verb, "peek")) fprintf(stderr, "%.4f peek %s %04x\n", now, arg, host_peek(strtol(arg, NULL, 0)));
         else if (!strcmp(verb, "poke")) {
             char *v;

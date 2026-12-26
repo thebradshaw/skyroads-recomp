@@ -8,10 +8,11 @@
 // SDL scancodes, and gamepad buttons: south or right trigger, start, east, back.
 #define KEYS {{80}, {79}, {82}, {81}, {44}, {40, 88}, {41}, {19}}
 #define BUTTONS {{13, -1}, {14, -1}, {11, -1}, {12, -1}, {0, 101}, {6, -1}, {1, -1}, {4, -1}}
-Settings cfg = {.key = KEYS, .pad = BUTTONS};
+Settings cfg = {.wide = 1, .key = KEYS, .pad = BUTTONS};
 
 static const struct { const char *name; size_t at; } numbers[] = {
     {"crt", offsetof(Settings, crt)}, {"fullscreen", offsetof(Settings, fullscreen)},
+    {"view", offsetof(Settings, view)}, {"wide", offsetof(Settings, wide)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};

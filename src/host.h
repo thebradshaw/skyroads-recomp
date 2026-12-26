@@ -23,8 +23,35 @@ enum { ON_INTRO, ON_MAIN_MENU, ON_OTHER_MENU, ON_ROAD, ON_DEMO };
 int host_screen(void);                                // which of them the game shows
 void host_menu(int menu);                             // tells that a menu waits for a key
 void host_clock(void);                                // the same, but only if the game's clock stands still
+void host_road(int event);
 u16 host_peek(u16 at);                                // a word of the game's data
 void host_poke(u16 at, u16 value);
+
+// A road as the 3D view sees it. Lengths across and up are in pixels of the
+// original's picture at the ship; along the road they are in rows of blocks.
+enum { ROAD_ROWS = 863, ROAD_COLUMNS = 7, SEEN_THROUGH = 129 };
+enum { SHIP_FLYING, SHIP_CRASHED, SHIP_FELL = 3, SHIP_NO_FUEL, SHIP_NO_AIR };
+typedef struct {
+    double time;             // on plat_time()'s clock
+    double z;                // rows from the start
+    float x, y;              // from the middle of the road, and above the ground
+    float speed;             // 0 to 1
+    float fuel, air;         // 0 to 1
+    int state, burst;        // steps since the explosion began, or 0
+    int jump_help;           // the Jump-O Master is steering
+    int finished;            // steps since the end of the road, or 0
+} Step;
+typedef struct {
+    int id;                  // changes with every start, 0 = not on a road
+    int length;              // rows
+    int gravity;             // as on the dashboard
+    u16 cells[ROAD_ROWS][ROAD_COLUMNS];   // low byte: colours of the ground and of the block's top, high byte: kind
+    u8 colours[256][3];
+    u8 scene[SCREEN_H][SCREEN_W];         // the space behind the road (its first SEEN_THROUGH lines) and the dashboard
+} Road;
+int host_road_steps(Step *before, Step *latest, float *light);   // the road's id; light: 0 = faded out
+void host_road_info(Road *out);
+void host_dashboard(u32 *argb);           // dashboard and messages alone, the rest transparent
 
 // Platform side
 void plat_init(const Options *o);

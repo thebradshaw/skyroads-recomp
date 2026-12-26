@@ -3,9 +3,13 @@
 
 enum { A_LEFT, A_RIGHT, A_UP, A_DOWN, A_JUMP, A_START, A_BACK, A_PAUSE, A_COUNT };
 
+enum { VIEW_CHASE, VIEW_COCKPIT, VIEW_CLASSIC, VIEW_ORIGINAL, VIEW_COUNT };
+
 typedef struct {
     int crt;               // look of an old monitor
     int fullscreen;
+    int view;              // on a road: VIEW_...
+    int wide;              // the 3D view fills a wide screen
     char game[1024];       // the player's game: a folder or a ZIP
     int key[A_COUNT][2];   // SDL scancodes, 0 = none
     int pad[A_COUNT][2];   // SDL gamepad buttons (what they do depends on the screen, see platform_sdl.c), 100 = left trigger, 101 = right trigger, -1 = none
