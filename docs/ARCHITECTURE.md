@@ -23,7 +23,7 @@ Lengths across are in the original's pixels at the ship: a block is 46 wide, and
 
 The original's road doesn't have a true perspective: it shrinks to nothing after eight rows. At z rows ahead of the ship the scale is (1/(1 + 0.42 z) - 0.2294) / 0.7706, fitted to TREKDAT.LZS, with the horizon on line 32 and the ship's ground on line 102. The classic camera uses the same formula, so its edges fall on the original's.
 
-The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps.
+The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow is placed in whole pixels from the ship's own place on the screen, so the two never move against each other. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps.
 
 The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vector shapes at different depths, laid over the original's picture so that every edge falls in the same place. The colours are blended from the player's own copy when a road starts. The dials, displays, lamps and the scanner (which shows the way done) take their colours from the game's screen (`host_shown`), so they always agree with it. The chase view shows its dial alone, see-through, on the right.
 

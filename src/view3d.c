@@ -111,11 +111,17 @@ static const char picture_fragment[] =          // enlarged pixels with smooth e
     "}\n";
 
 static const char road_vertex[] =
-    "attribute vec4 a0; uniform float ship_z; varying vec3 at; varying float code, ahead;\n"
-    "void main() { at = a0.xyz; code = a0.w; ahead = a0.z - ship_z; gl_Position = place(vec3(a0.xy, ahead)); }\n";
+    "attribute vec4 a0; uniform float ship_z; uniform vec3 ship, middle; uniform vec2 grid; varying vec3 at; varying float code, ahead; varying vec2 shadow;\n"
+    "void main() {\n"
+    "    at = a0.xyz; code = a0.w; ahead = a0.z - ship_z; gl_Position = place(vec3(a0.xy, ahead));\n"
+    // The shadow's pixel on the screen: whole pixels below the ship's own (see sprite_vertex), so that they don't move against each other.
+    "    vec4 c = place(middle), g = place(vec3(ship.x, a0.y, ship.z));\n"
+    "    shadow = floor(c.xy / c.w * grid * 0.5 + 0.5) + grid * 0.5;\n"
+    "    shadow.y -= floor((c.y / c.w - g.y / g.w) * grid.y * 0.5 + 0.5);\n"
+    "}\n";
 static const char road_fragment[] =              // flat colours, like the original
-    "uniform sampler2D sprites; uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog; uniform float covering;\n"
-    "varying vec3 at; varying float code, ahead;\n"
+    "uniform sampler2D sprites; uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog; uniform float covering, shadow_size;\n"
+    "varying vec3 at; varying float code, ahead; varying vec2 shadow;\n"
     "void main() {\n"
     "    if (covering > 0.5 && at.y < 0.01) discard;\n"     // only what stands on the road
     "    float c = floor(code + 0.5), face = floor(c / 100.0), colour = c - face * 100.0;\n"
@@ -123,7 +129,7 @@ static const char road_fragment[] =              // flat colours, like the origi
     "    if (face < 0.5) {\n"
     // The original's shadow: its own pixels, in the darkest shade of what is below the ship.
     "        float under = ship.y - at.y, size = floor(max(under, 0.0) / 5.0);\n"
-    "        vec2 p = floor(vec2(at.x - ship.x + 14.5, 4.5 - (ahead - ship.z) * 84.0 / 3.4));\n"
+    "        vec2 p = floor((gl_FragCoord.xy - shadow) / shadow_size * vec2(1.0, -1.0) + vec2(14.4, 3.6));\n"
     "        if (under > -1.5 && size < 4.5 && p.x >= 0.0 && p.x < 29.0 && p.y >= 0.0 && p.y < 9.0\n"
     "            && texture2D(sprites, (p + vec2(size * 29.0, 24.0) + 0.5) / vec2(406.0, 33.0)).a > 0.5)\n"
     "            light = colours[int(colour > 60.5 ? 64.0 : colour + 45.0)];\n"
@@ -638,13 +644,23 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     set_common(P_SPACE, classic, camera, map);
     screen_quads(whole_screen, 6);
 
+    // Where the middle of the ship is. The original drew its tail at the place that counts.
+    float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), classic ? 0 : -14 / ROW};
+    int drawing = b->picture >= BLAST_FRAMES && b->picture < SHIP_PICTURES ? b->picture - BLAST_FRAMES : 3 * 9, place = drawing / 9;
+    if (original) {
+        static const float aside[7] = {-1, -1, -1, 0, 1, 2, 4};         // the original moves it by this
+        if (classic) middle[0] += aside[place];
+        else drawing += (3 - place) * 9;        // seen from behind
+        middle[1] = s.y + (classic ? 13 : 10);
+    }
+
     glEnable_(GL_DEPTH_TEST);
     set_common(P_ROAD, classic, camera, map);
     float colours[72][3];
     for (int i = 0; i < 72; i++) for (int k = 0; k < 3; k++) colours[i][k] = road.colours[i][k] / 255.f;
     glUniform3fv_(at("colours"), 72, colours[0]);
     glUniform1f_(at("ship_z"), (float)s.z);
-    if (s.burst || b->finished || s.y < -8) glUniform3f_(at("ship"), 0, -1e4f, 0);
+    if (s.burst || b->finished || cockpit || s.y < -8) glUniform3f_(at("ship"), 0, -1e4f, 0);
     else glUniform3f_(at("ship"), s.x, s.y, classic ? 0.15f : -0.17f);
     glUniform2f_(at("fog"), classic ? 6.6f : ROAD_AHEAD * 0.55f, classic ? 7.9f : ROAD_AHEAD - 1);
     glActiveTexture_(GL_TEXTURE0 + 1);
@@ -652,14 +668,16 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glActiveTexture_(GL_TEXTURE0);
     glUniform1i_(at("sprites"), 1);
     glUniform1f_(at("covering"), 0);
+    glUniform3f_(at("middle"), middle[0], middle[1], middle[2]);
+    glUniform2f_(at("grid"), width, height);
+    glUniform1f_(at("shadow_size"), height / 200.f / (classic || original ? 1 : CHASE_SIZE));
     int from = SDL_clamp((int)s.z - 2, 0, ROAD_ROWS), to = SDL_clamp((int)s.z + (classic ? 8 : ROAD_AHEAD), from, ROAD_ROWS);
     glBindBuffer_(GL_ARRAY_BUFFER, road_buffer);
     glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
     glDrawArrays_(GL_TRIANGLES, first_vertex[from], first_vertex[to] - first_vertex[from]);
 
-    // Where the middle of the ship is, and how large things are there. The original drew its tail at the place that counts.
+    // How large things are at the ship.
     set_common(P_SPRITE, classic, camera, map);
-    float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), classic ? 0 : -14 / ROW};
     float usual = classic ? 1 : (back + 14) * SDL_cosf(CHASE_DOWN) + (high - 5) * SDL_sinf(CHASE_DOWN);
     if (!s.burst && !cockpit && !b->finished) {      // after the end the original doesn't show it either
         // It shows the side that the viewer would see from the middle of the road, and turns where it is steered.
@@ -673,12 +691,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
             glDepthFunc_(GL_GREATER);
         } else if (left_pipe) row = is_pipe(row - 1, column) ? row : row - 1;
         if (original) {
-            int picture = b->picture >= BLAST_FRAMES && b->picture < SHIP_PICTURES ? b->picture - BLAST_FRAMES : 3 * 9, place = picture / 9;
-            static const float aside[7] = {-1, -1, -1, 0, 1, 2, 4};         // the original moves it by this
-            if (classic) middle[0] += aside[place];
-            else picture += (3 - place) * 9;    // seen from behind
-            middle[1] = s.y + (classic ? 13 : 10);
-            draw_original(BLAST_FRAMES + picture, middle, in_pipe ? -1 : 0.25f, usual);
+            draw_original(BLAST_FRAMES + drawing, middle, in_pipe ? -1 : 0.25f, usual);
         } else draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, flame, middle, in_pipe ? -1 : 0.25f, usual);
         glDepthFunc_(GL_LESS);
         if (in_pipe || left_pipe) draw_covering(from, SDL_max(row, from));
