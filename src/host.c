@@ -281,6 +281,12 @@ void host_road_info(Road *out) {
     plat_video_unlock();
 }
 
+void host_shown(u8 *out) {
+    plat_video_lock();
+    memcpy(out, shown, SCREEN_W * SCREEN_H);
+    plat_video_unlock();
+}
+
 void host_dashboard(u32 *out) {
     plat_video_lock();
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) {

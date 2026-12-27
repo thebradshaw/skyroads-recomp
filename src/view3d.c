@@ -1,5 +1,6 @@
 #include "view3d.h"
 #include "host.h"
+#include "dash3d.h"
 #include "settings.h"
 #define font8x8_basic view3d_font       // the host has its own copy
 #include "../third_party/font8x8/font8x8_basic.h"
@@ -152,16 +153,15 @@ static const char dial_fragment[] =             // speed around air and fuel, li
     "    vec2 p = uv * 1.04; float r = length(p), turn = atan(p.x, p.y) / 6.28318;\n"
     "    float plate = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);\n"
     "    vec4 c = vec4(0.02, 0.03, 0.08, 0.55) * plate;\n"
+    "    vec3 full = vec3(0.45, 0.0, 0.40), none = vec3(0.08, 0.0, 0.31);\n"           // the original's purples
     "    float t = turn / 0.8 + 0.5, notch = step(0.12, abs(fract(t * 34.0) - 0.5) * 2.0);\n"
     "    float gauge = ring(r, 0.72, 0.94) * step(0.0, t) * step(t, 1.0) * notch;\n"
-    "    vec3 on = mix(vec3(0.25, 0.65, 1.0), vec3(1.0, 0.35, 0.6), t);\n"
-    "    c = mix(c, vec4(floor(t * 34.0) < floor(values.x * 34.0 + 0.5) ? on : vec3(0.13, 0.16, 0.30), 1.0), gauge);\n"
+    "    c = mix(c, vec4(floor(t * 34.0) < floor(values.x * 34.0 + 0.5) ? full : none, 1.0), gauge);\n"
     "    float up = step(0.0, p.y), half_turn = abs(p.y) < 0.07 ? 0.0 : 1.0, have = up > 0.5 ? values.y : values.z;\n"
     "    float along = up > 0.5 ? atan(-p.x, p.y) / 3.0 + 0.5 : atan(-p.x, -p.y) / 3.0 + 0.5;\n"
     "    along = 1.0 - along;\n"
-    "    vec3 full = up > 0.5 ? vec3(0.35, 0.85, 1.0) : vec3(1.0, 0.70, 0.25);\n"
-    "    if (have < 0.25) full = mix(full, vec3(1.0, 0.15, 0.1), 0.5 + 0.5 * sin(time * 9.0));\n"
-    "    vec3 none = have <= 0.0 ? vec3(0.8, 0.05, 0.05) * (0.5 + 0.5 * sin(time * 9.0)) : vec3(0.13, 0.16, 0.30);\n"
+    "    if (have < 0.25) full = mix(full, vec3(0.75, 0.15, 0.70), 0.5 + 0.5 * sin(time * 9.0));\n"        // nearly empty: it flashes
+    "    if (have <= 0.0) none = mix(none, full, 0.5 + 0.5 * sin(time * 9.0));\n"
     "    c = mix(c, vec4(along < have ? full : none, 1.0), ring(r, 0.46, 0.64) * half_turn * step(0.0, along) * step(along, 1.0));\n"
     "    if (c.a < 0.004) discard;\n"
     "    gl_FragColor = c;\n"
@@ -170,11 +170,20 @@ static const char bar_fragment[] =
     "uniform vec4 values; varying vec2 uv;\n"
     "void main() {\n"
     "    float edge = abs(uv.y);\n"
-    "    vec3 c = uv.x * 0.5 + 0.5 < values.w ? vec3(0.45, 0.95, 0.65) : vec3(0.15, 0.18, 0.32);\n"
+    "    vec3 c = uv.x * 0.5 + 0.5 < values.w ? vec3(0.55, 0.12, 0.55) : vec3(0.28, 0.0, 0.27);\n"
     "    gl_FragColor = vec4(edge > 0.6 ? vec3(0.02, 0.03, 0.08) : c, edge > 0.6 ? 0.55 : 0.95);\n"
     "}\n";
 
-typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SHIP, P_BLAST, P_DIAL, P_BAR, PROGRAMS } Program;
+static const char dash_vertex[] =               // a0: x and y in the original's pixels, how near it is, and what covers what
+    "attribute vec4 a0, a1; uniform vec2 sway; varying vec4 colour;\n"
+    "void main() {\n"
+    "    vec2 p = a0.xy + a0.z * sway;\n"
+    "    gl_Position = vec4((p.x - 160.0) / half_width, 1.0 - p.y / 100.0, -0.5 * a0.z - a0.w * 0.0001, 1.0);\n"
+    "    colour = a1;\n"
+    "}\n";
+static const char dash_fragment[] = "varying vec4 colour; void main() { gl_FragColor = colour; }\n";
+
+typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SHIP, P_BLAST, P_DIAL, P_BAR, P_DASH, PROGRAMS } Program;
 static GLuint programs[PROGRAMS], current;
 
 static GLuint shader(GLenum type, const char *a, const char *b, const char *c) {
@@ -306,12 +315,10 @@ static void build_road(void) {
 // few tubes and wings, given in those pixels: x and y from the middle and the
 // ground (y not stretched), z forward from the point the game calls the ship's place.
 typedef struct { float z, y, wide, up, down; } Section;
-typedef struct { float at[3]; float colour[4]; } Cube;
-enum { CUBES_X = 21, CUBES_Y = 14, CUBES_Z = 28, SHIP_ROOM = 16000, PIECES = 400 };
+enum { CUBES_X = 21, CUBES_Y = 14, CUBES_Z = 28, SHIP_ROOM = 16000 };
 static const float CUBE = 1.4f, CUBE_HIGH = 1.4f / TALL, TAIL = -29;
 static ShipVertex hull[SHIP_ROOM];
-static Cube pieces[PIECES];                 // the outer cubes, thinned out, for when it bursts
-static int hull_count, piece_count;
+static int hull_count;
 
 enum { NOTHING, BLUE, STEEL, DARK, GLASS, GLINT, HEAT, EMBER, RING, PIPE, MATERIALS };
 static const float paint[MATERIALS][4] = {
@@ -379,9 +386,8 @@ static void build_ship(void) {
         float p[3] = PLACE(i, j, k);
         grid[i][j][k] = material(p[0], p[1], p[2]);
     }
-    int outer = 0;
     for (int i = 1; i <= CUBES_X; i++) for (int j = 1; j <= CUBES_Y; j++) for (int k = 1; k <= CUBES_Z; k++) {
-        int m = grid[i][j][k], seen = 0;
+        int m = grid[i][j][k];
         if (!m) continue;
         float middle[3] = PLACE(i, j, k), colour[4], shade = 1 + 0.07f * noise(SDL_abs(i - (CUBES_X + 1) / 2) * 31 + j * 57 + k * 131);
         for (int n = 0; n < 4; n++) colour[n] = paint[m][n] * (n < 3 ? shade : 1);
@@ -396,12 +402,6 @@ static void build_ship(void) {
             }
             float lit[4] = {colour[0] * (1 - 0.13f * around), colour[1] * (1 - 0.13f * around), colour[2] * (1 - 0.13f * around), colour[3]};
             face(middle, axis, side, colour[3] ? colour : lit);
-            seen = 1;
-        }
-        if (seen && outer++ % 4 == 0 && piece_count < PIECES) {
-            Cube *c = &pieces[piece_count++];
-            memcpy(c->at, middle, sizeof c->at);
-            memcpy(c->colour, colour, sizeof c->colour);
         }
     }
     #undef PLACE
@@ -448,37 +448,9 @@ static int whole_ship(const Pose *pose, ShipVertex *out) {
     return hull_count;
 }
 
-static int burst_ship(const Pose *pose, float burst, ShipVertex *out) {     // every cube flies its own way
-    static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
-    int count = 0;
-    float burnt = 1 / (1 + burst * 0.015f);
-    for (int i = 0; i < piece_count; i++) {
-        const Cube *c = &pieces[i];
-        float middle[3];
-        turn(pose, c->at, middle, 1);
-        for (int k = 0; k < 3; k++) {
-            float from = (c->at[k] - (k == 1 ? 5 : k == 2 ? -14 : 0)) * 0.16f;
-            middle[k] += burst * (from + noise(i * 3 + k) * 1.4f + (k == 1 ? 1.3f - burst * 0.05f : 0)) / (k == 2 ? ROW : 1);
-        }
-        Pose spin = {.bank = pose->bank + noise(i) * burst * 0.35f, .nose = pose->nose + noise(i + 999) * burst * 0.35f};
-        for (int f = 0; f < 6; f++) for (int j = 0; j < 6; j++) {
-            float p[3], n[3] = {0}, q[3];
-            int axis = f / 2, side = f & 1 ? 1 : -1;
-            p[axis] = side; p[(axis + 1) % 3] = corner[j][0]; p[(axis + 2) % 3] = corner[j][1];
-            n[axis] = side;
-            turn(&spin, p, q, 0);
-            ShipVertex *o = &out[count++];
-            *o = (ShipVertex){.at = {middle[0] + q[0] * CUBE * 0.95f, middle[1] + q[1] * CUBE_HIGH * 0.95f, middle[2] + q[2] * CUBE * 0.95f / ROW, 1}};
-            turn(&spin, n, o->normal, 0);
-            for (int k = 0; k < 4; k++) o->colour[k] = c->colour[k] * (k < 3 ? burnt : 1);
-        }
-    }
-    return count;
-}
-
-static void draw_ship(const Pose *pose, float burst, int hidden) {
+static void draw_ship(const Pose *pose, int hidden) {
     static ShipVertex out[SHIP_ROOM];
-    int count = burst > 0 ? burst_ship(pose, burst, out) : whole_ship(pose, out);
+    int count = whole_ship(pose, out);
     send(out, count, sizeof *out);
     ship_format(1);
     use(P_SHIP);
@@ -544,6 +516,8 @@ static void draw_blast(int frame, float x, float y, float z) {
     ship_format(0);
 }
 
+static GLuint dash_buffer;
+static int dash_count;
 static GLuint sprite_texture, scene_texture, dash_texture, font_texture;
 
 static void upload(GLuint t, int w, int h, const void *rgba, int smooth) {
@@ -589,26 +563,53 @@ static void words(const char *text, float x, float y, float size, float r, float
     screen_quads(v, n);
 }
 
-static void draw_dashboard(int whole) {
+static void build_dash(void) {
+    static Road last;
+    enum { FROM = 125 };
+    if (dash_count && !memcmp(last.colours, road.colours, sizeof road.colours) && !memcmp(last.scene[FROM], road.scene[FROM], (SCREEN_H - FROM) * SCREEN_W)) return;
+    last = road;
+    const DashVertex *all;
+    dash_count = dash_build(&road, &all);
+    glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
+    glBufferData_(GL_ARRAY_BUFFER, dash_count * sizeof *all, all, GL_STATIC_DRAW);
+}
+
+static void draw_words(void) {                  // "Road Completed" and the like, from the original's picture
     static u32 px[SCREEN_W * SCREEN_H];
-    float v[18][4];
-    int n = 0;
+    float v[6][4];
     host_dashboard(px);
-    if (!whole) memset(px + SEEN_THROUGH * SCREEN_W, 0, (SCREEN_H - SEEN_THROUGH) * SCREEN_W * sizeof *px);    // only messages
+    memset(px + SEEN_THROUGH * SCREEN_W, 0, (SCREEN_H - SEEN_THROUGH) * SCREEN_W * sizeof *px);
     upload(dash_texture, SCREEN_W, SCREEN_H, px, 1);
-    glUniform1f_(at("classic"), 0);
     use(P_PICTURE);
     glUniform2f_(at("picture_size"), SCREEN_W, SCREEN_H);
     glUniform2f_(at("pixel"), height / SCREEN_HIGH, height * TALL / SCREEN_HIGH);
     glUniform4f_(at("tint"), 1, 1, 1, 1);
-    float bottom = whole ? 1 : SEEN_THROUGH / (float)SCREEN_H, more = wide_half - 160;
-    if (whole && more > 0) {        // stretch the plain ends of the dashboard over a wide screen
-        const float end = 14 / 320.f;
-        n = add_quad(v, n, -160 - more, 0, more + 14, SCREEN_HIGH, 0, 0, end, 1);
-        n = add_quad(v, n, -146, 0, 292, SCREEN_HIGH, end, 0, 1 - end, 1);
-        n = add_quad(v, n, 146, 0, more + 14, SCREEN_HIGH, 1 - end, 0, 1, 1);
-    } else n = add_quad(v, n, -160, 0, 320, SCREEN_HIGH * bottom, 0, 0, 1, bottom);
-    screen_quads(v, n);
+    float bottom = SEEN_THROUGH / (float)SCREEN_H;
+    screen_quads(v, add_quad(v, 0, -160, 0, 320, SCREEN_HIGH * bottom, 0, 0, 1, bottom));
+}
+
+static void draw_dash(float right, float up) {  // it stays where the original has it, and leans a little with the ship
+    static u8 shown[SCREEN_W * SCREEN_H];
+    const DashVertex *live;
+    host_shown(shown);
+    int count = dash_live(&road, shown, &live);
+    glClear_(GL_DEPTH_BUFFER_BIT);
+    glEnable_(GL_DEPTH_TEST);
+    glDisable_(GL_BLEND);
+    use(P_DASH);
+    glUniform1f_(at("half_width"), wide_half);
+    glUniform2f_(at("sway"), right, up);
+    glEnableVertexAttribArray_(1);
+    for (int moving = 0; moving < 2; moving++) {
+        if (moving) send(live, count, sizeof *live);
+        else glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
+        glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, sizeof *live, NULL);
+        glVertexAttribPointer_(1, 4, GL_FLOAT, GL_FALSE, sizeof *live, (void *)offsetof(DashVertex, colour));
+        glDrawArrays_(GL_TRIANGLES, 0, moving ? count : dash_count);
+    }
+    glDisableVertexAttribArray_(1);
+    glDisable_(GL_DEPTH_TEST);
+    glEnable_(GL_BLEND);
 }
 
 static void draw_instruments(const Step *s, float time) {
@@ -623,8 +624,8 @@ static void draw_instruments(const Step *s, float time) {
         else add_quad(v, 0, -70, 8, 140, 4, -1, -1, 1, 1);
         screen_quads((const float (*)[4])v, 6);
     }
-    words("O2", x - 5.5f, y - 9, 5.5f, 0.55f, 0.9f, 1);
-    words("FUEL", x - 11, y + 4, 5.5f, 1, 0.78f, 0.4f);
+    words("O2", x - 5.5f, y - 9, 5.5f, 0.85f, 0.89f, 0.89f);
+    words("FUEL", x - 11, y + 4, 5.5f, 0.85f, 0.89f, 0.89f);
     SDL_snprintf(text, sizeof text, "GRAVITY %d", road.gravity);
     words(text, x + size + 6, SCREEN_HIGH - 16, 5.5f, 0.75f, 0.8f, 0.9f);
     if (s->jump_help) words("JUMP-O MASTER", x + size + 6, SCREEN_HIGH - 25, 5.5f, 0.5f, 1, 0.6f);
@@ -667,7 +668,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     s.y = mix(a->y, b->y, t);
     s.speed = mix(a->speed, b->speed, t);
     int classic = view == VIEW_CLASSIC, cockpit = view == VIEW_COCKPIT;
-    float burst = b->burst ? b->burst - 1 + t : 0, away = b->finished ? b->finished - 1 + t : 0;
+    float away = b->finished ? b->finished - 1 + t : 0;
     int engines = !s.burst && s.state != SHIP_NO_FUEL && s.state != SHIP_NO_AIR;
 
     float follow = 1 - SDL_expf(-(float)passed * 12);
@@ -721,7 +722,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     set_common(P_BLAST, classic, camera, map);
     Pose pose = {s.x, s.y, ship_z + (classic ? -POD_Z / ROW : 0), bank, nose, 1};    // the original drew its tail at that place
     if (!cockpit || away > 6) {
-        if (burst < 42) draw_ship(&pose, burst, view == VIEW_CHASE && !s.burst && s.y > -1);
+        if (!s.burst) draw_ship(&pose, view == VIEW_CHASE && s.y > -1);
         if (engines) draw_flames(&pose, s.speed, (int)(now * 36));
     }
     int frame = b->burst / BLAST_STEPS;
@@ -731,6 +732,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glEnable_(GL_BLEND);
     glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     if (view == VIEW_CHASE) draw_instruments(&s, clock);
+    else draw_dash(-bank * 7, nose * 6);
     if (light < 1) {                // the game fades by changing its colours
         use(P_PICTURE);
         glBindTexture_(GL_TEXTURE_2D, font_texture);
@@ -741,7 +743,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
         for (int i = 0; i < 6; i++) { v[i][0] = all[i][0]; v[i][1] = all[i][1]; v[i][2] = 0.5f / 128 + 1e-4f * all[i][0]; v[i][3] = 0.5f / 64; }
         screen_quads((const float (*)[4])v, 6);
     }
-    draw_dashboard(view != VIEW_CHASE);        // its colours have faded already
+    draw_words();                              // their colours have faded already
     glDisable_(GL_BLEND);
     glDisableVertexAttribArray_(0);
 }
@@ -794,10 +796,12 @@ static int set_up(void) {
 #undef X
     int ok = build(P_SPACE, screen_vertex, scene_code, space_fragment) & build(P_PICTURE, screen_vertex, "", picture_fragment)
            & build(P_ROAD, road_vertex, scene_code, road_fragment) & build(P_SHIP, ship_vertex, "", ship_fragment)
-           & build(P_BLAST, ship_vertex, "", blast_fragment) & build(P_DIAL, screen_vertex, "", dial_fragment) & build(P_BAR, screen_vertex, "", bar_fragment);
+           & build(P_BLAST, ship_vertex, "", blast_fragment) & build(P_DIAL, screen_vertex, "", dial_fragment) & build(P_BAR, screen_vertex, "", bar_fragment)
+           & build(P_DASH, dash_vertex, "", dash_fragment);
     if (!ok) return 0;
     glGenBuffers_(1, &road_buffer);
     glGenBuffers_(1, &stream);
+    glGenBuffers_(1, &dash_buffer);
     glGenTextures_(1, &scene_texture);
     glGenTextures_(1, &sprite_texture);
     glGenTextures_(1, &dash_texture);
@@ -848,6 +852,7 @@ SDL_Texture *view3d_draw(int view, int w, int h) {
             host_road_info(&road);
             have = id;
             build_road();
+            build_dash();
             for (int y = 0; y < SEEN_THROUGH; y++) for (int x = 0; x < SCREEN_W; x++) {
                 const u8 *c = road.colours[road.scene[y][x]];
                 scene[y][x] = 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2];

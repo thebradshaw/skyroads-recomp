@@ -17,13 +17,15 @@ Waiting loops are patched to sleep (`host_clock`, `host_idle`). Set `SKYROADS_PO
 ## The 3D view
 The game keeps running and drawing its own picture. `host_road`, called from patches, copies the road's blocks, colours and backdrop when a road starts, and the ship's place at every step. `src/view3d.c` moves the ship between the last two steps, so it follows the display's rate while the physics stay at 36 steps a second; the picture is up to one step (28 ms) behind.
 
-It draws with OpenGL 2.1 in a context of its own, into a texture that belongs to SDL's renderer. Without OpenGL the program falls back to the original picture. The dashboard and "Road Completed" are cut out of the original's picture (`host_dashboard`).
+It draws with OpenGL 2.1 in a context of its own, into a texture that belongs to SDL's renderer. Without OpenGL the program falls back to the original picture. "Road Completed" is cut out of the original's picture (`host_dashboard`).
 
 Lengths across are in the original's pixels at the ship: a block is 46 wide, and 20 or 40 high. Heights are stretched by 1.2, because those pixels weren't square. The original never says how long a block is; `ROW` is a guess that looks right.
 
 The original's road doesn't have a true perspective: it shrinks to nothing after eight rows. At z rows ahead of the ship the scale is (1/(1 + 0.42 z) - 0.2294) / 0.7706, fitted to TREKDAT.LZS, with the horizon on line 32 and the ship's ground on line 102. The classic camera uses the same formula, so its edges fall on the original's.
 
-The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps, while the ship's cubes fly apart.
+The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps.
+
+The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vector shapes at different depths, laid over the original's picture so that every edge falls in the same place. The colours are blended from the player's own copy when a road starts. The dials, displays, lamps and the scanner (which shows the way done) take their colours from the game's screen (`host_shown`), so they always agree with it. The model leans a little with the ship.
 
 ## Useful addresses
 | DS | |
