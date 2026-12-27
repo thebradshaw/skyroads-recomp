@@ -290,10 +290,15 @@ static void draw_song(Box b, int n, const char *title) {
     ring(id + 1, change, 10);
 }
 
+// The names under which collectors know the songs, Road 1 to Road 12, aren't in
+// the order of the game's file. They were matched by the songs' lengths. 5 and
+// 8 are equally long, and 6 and 11 nearly, so those follow the order around them.
+static const u8 road_songs[ROAD_SONGS] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 3, 1, 2};
+
 static void draw_soundtrack(Box in) {
     float w = (in.w - 16) / 2, h = 48, y = in.y;
     draw_song(GEOMETRY(in.x, y, w, h), INTRO_SONG, "Intro");
-    draw_song(GEOMETRY(in.x + w + 16, y, w, h), MENU_SONG, "Menus");
+    draw_song(GEOMETRY(in.x + w + 16, y, w, h), MENU_SONG, "Menu");
     y += h + 34;
     int count = 0;
     for (int i = 0; i < ROAD_SONGS; i++) count += cfg.songs >> i & 1;
@@ -305,8 +310,8 @@ static void draw_soundtrack(Box in) {
     y += 22;
     for (int i = 0; i < ROAD_SONGS; i++) {              // down the first column, then the second
         char title[24];
-        SDL_snprintf(title, sizeof title, "Road music %d", i + 1);
-        draw_song(GEOMETRY(in.x + i / 6 * (w + 16), y + i % 6 * (h + 8), w, h), FIRST_ROAD_SONG + i, title);
+        SDL_snprintf(title, sizeof title, "Road %d", i + 1);
+        draw_song(GEOMETRY(in.x + i / 6 * (w + 16), y + i % 6 * (h + 8), w, h), FIRST_ROAD_SONG + road_songs[i], title);
     }
     y += 6 * (h + 8) + 8;
     if (button(W_PAGE + 60, GEOMETRY(in.x, y, 150, 40), "Turn all on", 0)) cfg.songs = (1 << ROAD_SONGS) - 1;
