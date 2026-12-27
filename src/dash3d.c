@@ -16,7 +16,6 @@ typedef struct {
     P at[MOST_POINTS];
     int count;
     float near;                 // how far it stands out, or below 0: it lies on the hull
-    float wall;                 // how thick it is
     float blend;                // how far the colours are smoothed, in pixels; 0: it is black
     int round;                  // smoothed along the dial's circle
 } Part;
@@ -30,23 +29,23 @@ static const Road *source;
 
 // ---- Shapes --------------------------------------------------------------------
 
-static Part *part(float near, float wall, float blend) {
+static Part *part(float near, float blend) {
     Part *p = &parts[part_count++];
-    *p = (Part){.near = near, .wall = wall, .blend = blend};
+    *p = (Part){.near = near, .blend = blend};
     return p;
 }
 
 static void point(Part *p, float x, float y) { if (p->count < MOST_POINTS) p->at[p->count++] = (P){x, y}; }
 
-#define SHAPE(near, wall, blend, ...) do { static const float at[] = {__VA_ARGS__}; Part *p = part(near, wall, blend); \
+#define SHAPE(near, blend, ...) do { static const float at[] = {__VA_ARGS__}; Part *p = part(near, blend); \
     for (int i = 0; i + 1 < (int)(sizeof at / sizeof *at); i += 2) point(p, at[i], at[i + 1]); } while (0)
 
 static P on_dial(float radius, float degrees) {
     return (P){DIAL_X + radius * sinf(degrees * FOLD), DIAL_Y - radius * cosf(degrees * FOLD) / HIGH};
 }
 
-static void sector(float near, float wall, float blend, float inside, float outside, float from, float to) {
-    Part *p = part(near, wall, blend);
+static void sector(float near, float blend, float inside, float outside, float from, float to) {
+    Part *p = part(near, blend);
     int steps = (int)ceilf((to - from) / 6);
     p->round = 1;
     for (int i = 0; i <= steps; i++) { P a = on_dial(outside, from + (to - from) * i / steps); point(p, a.x, a.y); }
@@ -54,67 +53,67 @@ static void sector(float near, float wall, float blend, float inside, float outs
     if (!inside) point(p, DIAL_X, DIAL_Y);
 }
 
-static void ring(float near, float wall, float blend, float inside, float outside) {
-    for (int i = 0; i < 4; i++) sector(near, wall, blend, inside, outside, i * 90, i * 90 + 90);
+static void ring(float near, float blend, float inside, float outside) {
+    for (int i = 0; i < 4; i++) sector(near, blend, inside, outside, i * 90, i * 90 + 90);
 }
 
 static void shapes(void) {
     enum { ON_HULL = -1 };
     // The dark below the dashboard, then the hull from left to right.
-    SHAPE(0, 0, 3, 40,176, 290,176, 290,212, 40,212);
-    SHAPE(ON_HULL, 0, 1.6f, -140,212, -140,165, -60,149, 0,138, 6,136.7f, 13,135, 24.3f,133, 35.7f,131.2f, 49.3f,130, 72,129, 107,129, 109.3f,136, 110,150, 95,172,
+    SHAPE(0, 3, 40,176, 290,176, 290,212, 40,212);
+    SHAPE(ON_HULL, 1.6f, -140,212, -140,165, -60,149, 0,138, 6,136.7f, 13,135, 24.3f,133, 35.7f,131.2f, 49.3f,130, 72,129, 107,129, 109.3f,136, 110,150, 95,172,
           75,170.3f, 71.4f,168.2f, 62.5f,167.6f, 50,170, 45,171.5f, 47.3f,177, 52.5f,178.2f, 55,186.8f, 56.4f,191.5f, 58,192.2f, 59,200, 60,212);
-    SHAPE(ON_HULL, 0, 2, 107,129, 214,129, 212.2f,136, 212,150, 110,150, 109.3f,136);
-    SHAPE(ON_HULL, 0, 2, 214,129, 247.8f,129.9f, 271,130.5f, 283,131.1f, 254.3f,164.2f, 235,163.4f, 228,163, 212,150, 212.2f,136);
-    SHAPE(ON_HULL, 0, 2, 283,131.1f, 293,132.6f, 303,134.5f, 312,136, 320,137.6f, 340,141.2f, 281,171.6f, 268,167.5f, 254.3f,164.2f);
-    SHAPE(ON_HULL, 0, 2, 340,141.2f, 460,163, 460,212, 270,212, 272.9f,200, 274.3f,189.7f, 276.4f,182.6f, 279.6f,176.2f, 281,171.6f);
+    SHAPE(ON_HULL, 2, 107,129, 214,129, 212.2f,136, 212,150, 110,150, 109.3f,136);
+    SHAPE(ON_HULL, 2, 214,129, 247.8f,129.9f, 271,130.5f, 283,131.1f, 254.3f,164.2f, 235,163.4f, 228,163, 212,150, 212.2f,136);
+    SHAPE(ON_HULL, 2, 283,131.1f, 293,132.6f, 303,134.5f, 312,136, 320,137.6f, 340,141.2f, 281,171.6f, 268,167.5f, 254.3f,164.2f);
+    SHAPE(ON_HULL, 2, 340,141.2f, 460,163, 460,212, 270,212, 272.9f,200, 274.3f,189.7f, 276.4f,182.6f, 279.6f,176.2f, 281,171.6f);
     // The ledge below it on the right.
-    SHAPE(ON_HULL, 0, 1.3f, 228,163, 235,163.4f, 254.3f,164.2f, 268,167.5f, 281,171.6f, 279.6f,176.2f, 276.4f,182.6f, 274.3f,189.7f, 272.9f,200, 270,212,
+    SHAPE(ON_HULL, 1.3f, 228,163, 235,163.4f, 254.3f,164.2f, 268,167.5f, 281,171.6f, 279.6f,176.2f, 276.4f,182.6f, 274.3f,189.7f, 272.9f,200, 270,212,
           262,212, 265,200, 267,193, 262.9f,189.6f, 255.7f,185.6f, 249.6f,183.2f, 241,182, 228,181.6f);
-    SHAPE(ON_HULL, 0, 1.2f, 235,167, 252.3f,168, 252.8f,170, 248.6f,172.2f, 243,171.2f, 235,170);
-    SHAPE(ON_HULL, 0, 1.2f, 260.5f,171.2f, 279.2f,176.2f, 273.2f,180.2f, 266,177.6f, 259,174.8f, 253,172);
+    SHAPE(ON_HULL, 1.2f, 235,167, 252.3f,168, 252.8f,170, 248.6f,172.2f, 243,171.2f, 235,170);
+    SHAPE(ON_HULL, 1.2f, 260.5f,171.2f, 279.2f,176.2f, 273.2f,180.2f, 266,177.6f, 259,174.8f, 253,172);
     // The ledge on the left, with the edge of the big panel.
-    SHAPE(ON_HULL, 0, 1.2f, 45,171.5f, 50,170, 62.5f,167.6f, 71.4f,168.2f, 62,171.2f, 53.6f,174, 47.3f,177);
-    SHAPE(ON_HULL, 0, 1.2f, 47.3f,177, 53.6f,174, 62,171.2f, 71.4f,168.2f, 75,170.3f, 72.4f,176.4f, 60,177.6f, 52.5f,178.6f);
-    SHAPE(ON_HULL, 0, 1.4f, 52.5f,178.6f, 60,177.6f, 72.4f,176.4f, 70.7f,183.8f, 68,185.6f, 63,188.8f, 58,192.3f, 56.4f,191.5f, 55,186.8f);
-    SHAPE(ON_HULL, 0, 1.2f, 75,170.3f, 81,166.2f, 83,170, 82.3f,176, 80,182.6f, 70.7f,183.8f, 72.4f,176.4f);
-    SHAPE(ON_HULL, 0, 1.5f, 81,143.2f, 86,142, 95,141, 95,181, 80,182.6f, 82.3f,176, 83,170, 86.5f,166.4f, 81,166.2f, 80,159.7f, 78.6f,153.2f, 77.2f,147.4f);
-    SHAPE(ON_HULL, 0, 1.3f, 46.2f,177, 52.5f,178.6f, 55,186.8f, 56.4f,191.5f, 58,192.2f, 59,200, 60,212, 54,212, 53,200, 51,190.3f, 49.3f,183.8f);
+    SHAPE(ON_HULL, 1.2f, 45,171.5f, 50,170, 62.5f,167.6f, 71.4f,168.2f, 62,171.2f, 53.6f,174, 47.3f,177);
+    SHAPE(ON_HULL, 1.2f, 47.3f,177, 53.6f,174, 62,171.2f, 71.4f,168.2f, 75,170.3f, 72.4f,176.4f, 60,177.6f, 52.5f,178.6f);
+    SHAPE(ON_HULL, 1.4f, 52.5f,178.6f, 60,177.6f, 72.4f,176.4f, 70.7f,183.8f, 68,185.6f, 63,188.8f, 58,192.3f, 56.4f,191.5f, 55,186.8f);
+    SHAPE(ON_HULL, 1.2f, 75,170.3f, 81,166.2f, 83,170, 82.3f,176, 80,182.6f, 70.7f,183.8f, 72.4f,176.4f);
+    SHAPE(ON_HULL, 1.5f, 81,143.2f, 86,142, 95,141, 95,181, 80,182.6f, 82.3f,176, 83,170, 86.5f,166.4f, 81,166.2f, 80,159.7f, 78.6f,153.2f, 77.2f,147.4f);
+    SHAPE(ON_HULL, 1.3f, 46.2f,177, 52.5f,178.6f, 55,186.8f, 56.4f,191.5f, 58,192.2f, 59,200, 60,212, 54,212, 53,200, 51,190.3f, 49.3f,183.8f);
     // The scanner on its foot.
-    SHAPE(0.35f, 0.2f, 1.2f, 41,150, 53.8f,149, 53.2f,153, 50.9f,161, 45,159, 40,157, 39.2f,155.5f);
-    SHAPE(0.36f, 0, 0.7f, 53.6f,150, 55,150, 54.3f,154, 53,158, 51.9f,158);
-    SHAPE(0.6f, 0.35f, 0.9f, 22.1f,136.2f, 24.5f,133.8f, 30,132, 51,132, 57,133, 65,133, 71,135.9f, 73.9f,138.2f, 73.9f,145, 71.4f,147, 67,148.7f, 57,150.3f, 36,152,
+    SHAPE(0.35f, 1.2f, 41,150, 53.8f,149, 53.2f,153, 50.9f,161, 45,159, 40,157, 39.2f,155.5f);
+    SHAPE(0.36f, 0.7f, 53.6f,150, 55,150, 54.3f,154, 53,158, 51.9f,158);
+    SHAPE(0.6f, 0.9f, 22.1f,136.2f, 24.5f,133.8f, 30,132, 51,132, 57,133, 65,133, 71,135.9f, 73.9f,138.2f, 73.9f,145, 71.4f,147, 67,148.7f, 57,150.3f, 36,152,
           31.5f,152.8f, 26.5f,152.8f, 23.4f,148.6f);
-    SHAPE(0.62f, 0, 0.5f, 24.1f,137, 25,137, 25.6f,144, 27,152, 25.9f,152, 24.9f,146);
-    SHAPE(0.62f, 0, 0.5f, 28.1f,136, 29.6f,135, 29.2f,143, 30.1f,150.6f, 33.4f,152.4f, 29,152.4f, 28.7f,147);
-    SHAPE(0.64f, 0, 1.2f, 30,135.4f, 35,132.4f, 37,132, 51,132, 57,133, 65,133, 71,135.9f, 72.2f,137.2f, 41,138, 40.2f,140, 38,140);
-    SHAPE(0.66f, 0, 1.2f, 41,138, 72.2f,137.2f, 73.9f,138.4f, 73.9f,145, 72.4f,146, 60,148.3f, 44.3f,149.1f, 41,148.6f, 39.7f,143, 40.2f,140);
-    SHAPE(0.67f, 0, 0.6f, 44,147, 50,146.9f, 59.3f,145, 68,144.2f, 73,143.9f, 73,145, 60,146.7f, 51,148.2f, 44.3f,148.2f);
+    SHAPE(0.62f, 0.5f, 24.1f,137, 25,137, 25.6f,144, 27,152, 25.9f,152, 24.9f,146);
+    SHAPE(0.62f, 0.5f, 28.1f,136, 29.6f,135, 29.2f,143, 30.1f,150.6f, 33.4f,152.4f, 29,152.4f, 28.7f,147);
+    SHAPE(0.64f, 1.2f, 30,135.4f, 35,132.4f, 37,132, 51,132, 57,133, 65,133, 71,135.9f, 72.2f,137.2f, 41,138, 40.2f,140, 38,140);
+    SHAPE(0.66f, 1.2f, 41,138, 72.2f,137.2f, 73.9f,138.4f, 73.9f,145, 72.4f,146, 60,148.3f, 44.3f,149.1f, 41,148.6f, 39.7f,143, 40.2f,140);
+    SHAPE(0.67f, 0.6f, 44,147, 50,146.9f, 59.3f,145, 68,144.2f, 73,143.9f, 73,145, 60,146.7f, 51,148.2f, 44.3f,148.2f);
     // The two boxes with their displays.
-    SHAPE(0.45f, 0.35f, 1.1f, 91,143, 92.5f,141.5f, 95,140.4f, 100.7f,138.2f, 105,138, 107.4f,139.6f, 111.2f,136.4f, 114.3f,135.1f, 116,136.2f, 118,137, 126.5f,137, 127.6f,138.4f,
+    SHAPE(0.45f, 1.1f, 91,143, 92.5f,141.5f, 95,140.4f, 100.7f,138.2f, 105,138, 107.4f,139.6f, 111.2f,136.4f, 114.3f,135.1f, 116,136.2f, 118,137, 126.5f,137, 127.6f,138.4f,
           130,137, 133,135.1f, 135,135.1f, 137,137, 142,137.6f, 152,142, 152,188, 92.4f,188, 91,186.8f);
-    SHAPE(0.45f, 0.35f, 1.1f, 175,142, 183,137.6f, 187.9f,137, 189.3f,135.1f, 193,135.1f, 196.8f,137.6f, 200,138, 206,138, 209.3f,135.1f, 213,135.1f, 215.7f,136.5f, 221,137, 225,138.4f,
+    SHAPE(0.45f, 1.1f, 175,142, 183,137.6f, 187.9f,137, 189.3f,135.1f, 193,135.1f, 196.8f,137.6f, 200,138, 206,138, 209.3f,135.1f, 213,135.1f, 215.7f,136.5f, 221,137, 225,138.4f,
           230,139.2f, 233,141.4f, 234,143, 234,187, 232.8f,188, 175,188);
-    SHAPE(0.46f, 0, 0.8f, 95,140.6f, 100.7f,138.2f, 105,138, 107.4f,139.6f, 111.2f,136.4f, 114.3f,135.1f, 116,136.2f, 118,137, 126.5f,137, 127.6f,138.4f,
+    SHAPE(0.46f, 0.8f, 95,140.6f, 100.7f,138.2f, 105,138, 107.4f,139.6f, 111.2f,136.4f, 114.3f,135.1f, 116,136.2f, 118,137, 126.5f,137, 127.6f,138.4f,
           130,137, 133,135.1f, 135,135.1f, 137,137, 135.5f,139, 130,141, 108,141, 95,141.2f);
-    SHAPE(0.46f, 0, 0.8f, 189.3f,135.1f, 193,135.1f, 196.8f,137.6f, 200,138, 206,138, 209.3f,135.1f, 213,135.1f, 215.7f,136.5f, 221,137, 225,138.4f,
+    SHAPE(0.46f, 0.8f, 189.3f,135.1f, 193,135.1f, 196.8f,137.6f, 200,138, 206,138, 209.3f,135.1f, 213,135.1f, 215.7f,136.5f, 221,137, 225,138.4f,
           230,139.2f, 232.4f,141.2f, 206,141, 197.5f,140);
-    SHAPE(0.46f, 0, 0.7f, 91,166, 128,166, 128,167, 91,167);
-    SHAPE(0.46f, 0, 0.7f, 91,168, 128,168, 128,169, 91,169);
-    SHAPE(0.46f, 0, 0.7f, 200,166, 234,166, 234,167, 200,167);
-    SHAPE(0.46f, 0, 0.7f, 200,168, 234,168, 234,169, 200,169);
-    SHAPE(0.46f, 0, 0.6f, 91,186, 152,186, 152,188, 92.4f,188, 91,186.8f);
-    SHAPE(0.46f, 0, 0.6f, 175,187, 234,187, 232.8f,188, 175,188);
-    SHAPE(0.47f, 0, 0.4f, 94,148, 130,148, 130,165, 95,165, 94,164);
-    SHAPE(0.47f, 0, 0.4f, 196,148, 230,148, 231,149, 231,164, 230,165, 196,165);
+    SHAPE(0.46f, 0.7f, 91,166, 128,166, 128,167, 91,167);
+    SHAPE(0.46f, 0.7f, 91,168, 128,168, 128,169, 91,169);
+    SHAPE(0.46f, 0.7f, 200,166, 234,166, 234,167, 200,167);
+    SHAPE(0.46f, 0.7f, 200,168, 234,168, 234,169, 200,169);
+    SHAPE(0.46f, 0.6f, 91,186, 152,186, 152,188, 92.4f,188, 91,186.8f);
+    SHAPE(0.46f, 0.6f, 175,187, 234,187, 232.8f,188, 175,188);
+    SHAPE(0.47f, 0.4f, 94,148, 130,148, 130,165, 95,165, 94,164);
+    SHAPE(0.47f, 0.4f, 196,148, 230,148, 231,149, 231,164, 230,165, 196,165);
     // The dial: a rim around the speed, a smaller one around air and fuel.
-    ring(0.8f, 0.45f, 0.7f, 35.2f, 41.6f);
-    ring(0.7f, 0, 0, 20, 35.6f);
-    SHAPE(0.85f, 0.3f, 0.8f, 149,179.5f, 155,182.6f, 162.5f,183.9f, 170,182.6f, 176,179.5f, 176,212, 149,212);
-    ring(0.93f, 0.2f, 0.6f, 16.3f, 20.6f);
-    ring(0.8f, 0, 0, 9.6f, 16.6f);
-    SHAPE(0.92f, 0.1f, 1, 145.4f,167, 179.6f,167, 179.6f,170, 145.4f,170);
-    ring(0.95f, 0.1f, 1.3f, 0, 10.2f);
+    ring(0.8f, 0.7f, 35.2f, 41.6f);
+    ring(0.7f, 0, 20, 35.6f);
+    SHAPE(0.85f, 0.8f, 149,179.5f, 155,182.6f, 162.5f,183.9f, 170,182.6f, 176,179.5f, 176,212, 149,212);
+    ring(0.93f, 0.6f, 16.3f, 20.6f);
+    ring(0.8f, 0, 9.6f, 16.6f);
+    SHAPE(0.92f, 1, 145.4f,167, 179.6f,167, 179.6f,170, 145.4f,170);
+    ring(0.95f, 1.3f, 0, 10.2f);
 }
 
 // ---- Colours -------------------------------------------------------------------
@@ -250,27 +249,14 @@ static void fill(int i) {                            // cut off one corner after
     }
 }
 
-static void walls(int i) {                           // the sides of a part that stands out, in its shade
-    const Part *p = &parts[i];
-    for (int k = 0; k < p->count; k++) {
-        P a = p->at[k], b = p->at[(k + 1) % p->count];
-        int first = count;
-        for (int j = 0; j < 6; j++) { P q = j == 0 || j == 1 || j == 5 ? a : b; add(i, q.x, q.y); }
-        for (int j = first; j < count; j++) {
-            int n = j - first;
-            if (n == 1 || n == 2 || n == 3) still[j].near -= p->wall;
-            for (int c = 0; c < 3; c++) still[j].colour[c] *= 0.5f;
-        }
-    }
-}
-
-int dash_build(const Road *road, const DashVertex **out) {
+int dash_build(const Road *road, const DashVertex **out, int *dial) {
     source = road;
     count = part_count = 0;
     shapes();
     find_owners();
+    *dial = 0;
     for (int i = 0; i < part_count; i++) {
-        if (parts[i].wall > 0) walls(i);
+        if (parts[i].round && !*dial) *dial = count;
         fill(i);
     }
     *out = still;
@@ -335,7 +321,7 @@ static void lamp(const Road *road, const u8 *shown, float x, float y, float near
     }
 }
 
-int dash_live(const Road *road, const u8 *shown, const DashVertex **out) {
+int dash_live(const Road *road, const u8 *shown, const DashVertex **out, int *dial) {
     static const float speed[] = {0, 7.8f, 15.2f, 23, 31.5f, 40, 49, 58, 68.3f, 79, 90, 101, 111, 121, 130.5f, 140, 149, 160}, tank[] = {0, 15.2f, 31.3f, 48, 68, 90};
     const u8 *scene = &road->scene[0][0];
     live_count = 0;
@@ -346,12 +332,13 @@ int dash_live(const Road *road, const u8 *shown, const DashVertex **out) {
             field(road, shown, 10, 16.5f, side < 0 ? -b : a, side < 0 ? -a : b, 0.82f);
         }
     }
+    pixels(road, scene, 150, 184, 176, 193, 0.9f, 1);
+    pixels(road, scene, 152, 159, 174, 176, 0.99f, 1);
+    *dial = live_count;
     pixels(road, shown, 95, 149, 130, 165, 0.48f, 0);
     pixels(road, shown, 196, 149, 230, 165, 0.48f, 0);
     pixels(road, scene, 92, 169, 128, 186, 0.5f, 1);
     pixels(road, scene, 198, 169, 234, 186, 0.5f, 1);
-    pixels(road, scene, 150, 184, 176, 193, 0.9f, 1);
-    pixels(road, scene, 152, 159, 174, 176, 0.99f, 1);
     lamp(road, shown, 97.5f, 144.4f, 0.48f);
     lamp(road, shown, 227.5f, 144.4f, 0.48f);
     // The scanner's window.

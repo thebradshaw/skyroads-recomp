@@ -1,6 +1,7 @@
 #include "view3d.h"
 #include "host.h"
 #include "dash3d.h"
+#include "ship.h"
 #include "settings.h"
 #define font8x8_basic view3d_font       // the host has its own copy
 #include "../third_party/font8x8/font8x8_basic.h"
@@ -120,7 +121,7 @@ static const char road_fragment[] =              // flat colours, like the origi
     "    if (face < 0.5) {\n"
     // The original's shadow: its own pixels, in the darkest shade of what is below the ship.
     "        float under = ship.y - at.y, size = floor(max(under, 0.0) / 5.0);\n"
-    "        vec2 p = floor(vec2(at.x - ship.x + 14.5, 4.5 - (ahead - ship.z) * 84.0 / 4.5));\n"
+    "        vec2 p = floor(vec2(at.x - ship.x + 14.5, 4.5 - (ahead - ship.z) * 84.0 / 3.4));\n"
     "        if (under > -1.5 && size < 4.5 && p.x >= 0.0 && p.x < 29.0 && p.y >= 0.0 && p.y < 9.0\n"
     "            && texture2D(sprites, (p + vec2(size * 29.0, 24.0) + 0.5) / vec2(406.0, 33.0)).a > 0.5)\n"
     "            light = colours[int(colour > 60.5 ? 64.0 : colour + 45.0)];\n"
@@ -128,62 +129,43 @@ static const char road_fragment[] =              // flat colours, like the origi
     "    gl_FragColor = vec4(mix(light, space(gl_FragCoord.xy), smoothstep(fog.x, fog.y, ahead)), 1.0);\n"
     "}\n";
 
-static const char ship_vertex[] =
-    "attribute vec4 a0, a1, a2; varying vec3 normal, colour; varying float glow;\n"
-    "void main() { gl_Position = place(a0.xyz); normal = a1.xyz; colour = a2.rgb; glow = a2.a; }\n";
-static const char ship_fragment[] =
-    "uniform float solid; varying vec3 normal, colour; varying float glow;\n"
+// The ship and the explosion are flat pictures that face the viewer, like the
+// karts and sprites of their time. corner is in the picture's pixels from its middle.
+static const char sprite_vertex[] =
+    "attribute vec4 a0; uniform vec3 middle; uniform vec2 cell, grid; uniform float nearer, usual; varying vec2 uv;\n"
     "void main() {\n"
-    "    vec3 n = normalize(normal);\n"
-    "    float day = 0.42 + 0.62 * max(dot(n, normalize(vec3(-0.35, 0.8, 0.45))), 0.0) + 0.22 * max(-n.z, 0.0);\n"
-    "    gl_FragColor = vec4(mix(colour * day, colour, glow), solid);\n"
+    "    vec4 c = place(middle), front = place(middle - vec3(0.0, 0.0, nearer));\n"
+    "    float size = usual / c.w;\n"
+    "    if (usual == 0.0 || abs(size - 1.0) < 0.15) size = 1.0;\n"            // no resizing while it hardly matters: the pixels stay whole
+    "    vec2 p = floor(c.xy / c.w * grid * 0.5 + 0.5) / (grid * 0.5);\n"
+    "    gl_Position = vec4(p + a0.xy * cell * size, clamp(front.z / front.w, -0.99, 0.99), 1.0);\n"
+    "    uv = a0.zw;\n"
     "}\n";
-static const char blast_fragment[] =            // normal.xy: where in the sprites
-    "uniform sampler2D sprites; varying vec3 normal, colour; varying float glow;\n"
+static const char sprite_fragment[] =
+    "uniform sampler2D picture; uniform float solid; varying vec2 uv;\n"
     "void main() {\n"
-    "    vec4 c = texture2D(sprites, (floor(normal.xy) + 0.5) / vec2(406.0, 33.0));\n"
+    "    vec4 c = texture2D(picture, uv);\n"
     "    if (c.a < 0.5) discard;\n"
-    "    gl_FragColor = c;\n"
+    "    gl_FragColor = vec4(c.rgb, solid);\n"
     "}\n";
 
-static const char dial_fragment[] =             // speed around air and fuel, like the dashboard's dial
-    "uniform vec4 values; uniform float time, soft; varying vec2 uv;\n"        // speed, air, fuel, way done
-    "float ring(float r, float a, float b) { return smoothstep(a - soft, a + soft, r) * (1.0 - smoothstep(b - soft, b + soft, r)); }\n"
-    "void main() {\n"
-    "    vec2 p = uv * 1.04; float r = length(p), turn = atan(p.x, p.y) / 6.28318;\n"
-    "    float plate = 1.0 - smoothstep(1.0 - soft, 1.0 + soft, r);\n"
-    "    vec4 c = vec4(0.02, 0.03, 0.08, 0.55) * plate;\n"
-    "    vec3 full = vec3(0.45, 0.0, 0.40), none = vec3(0.08, 0.0, 0.31);\n"           // the original's purples
-    "    float t = turn / 0.8 + 0.5, notch = step(0.12, abs(fract(t * 34.0) - 0.5) * 2.0);\n"
-    "    float gauge = ring(r, 0.72, 0.94) * step(0.0, t) * step(t, 1.0) * notch;\n"
-    "    c = mix(c, vec4(floor(t * 34.0) < floor(values.x * 34.0 + 0.5) ? full : none, 1.0), gauge);\n"
-    "    float up = step(0.0, p.y), half_turn = abs(p.y) < 0.07 ? 0.0 : 1.0, have = up > 0.5 ? values.y : values.z;\n"
-    "    float along = up > 0.5 ? atan(-p.x, p.y) / 3.0 + 0.5 : atan(-p.x, -p.y) / 3.0 + 0.5;\n"
-    "    along = 1.0 - along;\n"
-    "    if (have < 0.25) full = mix(full, vec3(0.75, 0.15, 0.70), 0.5 + 0.5 * sin(time * 9.0));\n"        // nearly empty: it flashes
-    "    if (have <= 0.0) none = mix(none, full, 0.5 + 0.5 * sin(time * 9.0));\n"
-    "    c = mix(c, vec4(along < have ? full : none, 1.0), ring(r, 0.46, 0.64) * half_turn * step(0.0, along) * step(along, 1.0));\n"
-    "    if (c.a < 0.004) discard;\n"
-    "    gl_FragColor = c;\n"
-    "}\n";
 static const char bar_fragment[] =
-    "uniform vec4 values; varying vec2 uv;\n"
+    "uniform float done; varying vec2 uv;\n"
     "void main() {\n"
     "    float edge = abs(uv.y);\n"
-    "    vec3 c = uv.x * 0.5 + 0.5 < values.w ? vec3(0.55, 0.12, 0.55) : vec3(0.28, 0.0, 0.27);\n"
-    "    gl_FragColor = vec4(edge > 0.6 ? vec3(0.02, 0.03, 0.08) : c, edge > 0.6 ? 0.55 : 0.95);\n"
+    "    vec3 c = uv.x * 0.5 + 0.5 < done ? vec3(0.55, 0.12, 0.55) : vec3(0.28, 0.0, 0.27);\n"
+    "    gl_FragColor = vec4(edge > 0.5 ? vec3(0.02, 0.03, 0.08) : c, edge > 0.5 ? 0.55 : 0.95);\n"
     "}\n";
 
 static const char dash_vertex[] =               // a0: x and y in the original's pixels, how near it is, and what covers what
-    "attribute vec4 a0, a1; uniform vec2 sway; varying vec4 colour;\n"
+    "attribute vec4 a0, a1; uniform float aside; varying vec4 colour;\n"
     "void main() {\n"
-    "    vec2 p = a0.xy + a0.z * sway;\n"
-    "    gl_Position = vec4((p.x - 160.0) / half_width, 1.0 - p.y / 100.0, -0.5 * a0.z - a0.w * 0.0001, 1.0);\n"
+    "    gl_Position = vec4((a0.x + aside - 160.0) / half_width, 1.0 - a0.y / 100.0, -0.5 * a0.z - a0.w * 0.0001, 1.0);\n"
     "    colour = a1;\n"
     "}\n";
 static const char dash_fragment[] = "varying vec4 colour; void main() { gl_FragColor = colour; }\n";
 
-typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SHIP, P_BLAST, P_DIAL, P_BAR, P_DASH, PROGRAMS } Program;
+typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SPRITE, P_BAR, P_DASH, PROGRAMS } Program;
 static GLuint programs[PROGRAMS], current;
 
 static GLuint shader(GLenum type, const char *a, const char *b, const char *c) {
@@ -216,7 +198,6 @@ static GLint at(const char *name) { return glGetUniformLocation_(current, name);
 // ---- Vertices ----------------------------------------------------------------
 
 typedef struct { float v[4]; } RoadVertex;
-typedef struct { float at[4], normal[4], colour[4]; } ShipVertex;
 
 static GLuint road_buffer, stream;
 static RoadVertex *mesh;
@@ -311,214 +292,38 @@ static void build_road(void) {
 
 // ---- The ship ----------------------------------------------------------------
 
-// Built from cubes, a little larger than the original's pixels. Its shape is a
-// few tubes and wings, given in those pixels: x and y from the middle and the
-// ground (y not stretched), z forward from the point the game calls the ship's place.
-typedef struct { float z, y, wide, up, down; } Section;
-enum { CUBES_X = 21, CUBES_Y = 14, CUBES_Z = 28, SHIP_ROOM = 16000 };
-static const float CUBE = 1.4f, CUBE_HIGH = 1.4f / TALL, TAIL = -29;
-static ShipVertex hull[SHIP_ROOM];
-static int hull_count;
+// Its drawings: seen from the chase view or the classic one, in 13 turns, with
+// the nose at 5 heights and leaning 3 ways. A thread draws them when the game
+// starts, and any that isn't there yet is drawn when it is needed.
+enum { TURNS = 6, NOSES = 2, LEANS = 1, DRAWINGS = 2 * (2 * TURNS + 1) * (2 * NOSES + 1) * (2 * LEANS + 1) };
+static const float TURN = 0.13f, NOSE = 0.15f, LEAN = 0.16f, CHASE_SIZE = 0.847f, CHASE_ABOVE = 0.465f, CLASSIC_ABOVE = 0.24f;
+static u32 drawings[DRAWINGS][SPRITE_HIGH * SPRITE_WIDE];
+static SDL_AtomicInt drawn[DRAWINGS];
 
-enum { NOTHING, BLUE, STEEL, DARK, GLASS, GLINT, HEAT, EMBER, RING, PIPE, MATERIALS };
-static const float paint[MATERIALS][4] = {
-    [BLUE] = {0.45f, 0.71f, 0.85f}, [STEEL] = {0.28f, 0.52f, 0.73f}, [DARK] = {0.11f, 0.24f, 0.52f}, [GLASS] = {0.04f, 0.05f, 0.50f}, [GLINT] = {0.95f, 0.97f, 1.0f},
-    [HEAT] = {1.0f, 0.42f, 0.08f, 1}, [EMBER] = {0.86f, 0.12f, 0.03f, 1}, [RING] = {0.13f, 0.25f, 0.45f}, [PIPE] = {0.62f, 0.84f, 0.94f},
-};
-static u8 grid[CUBES_X + 2][CUBES_Y + 2][CUBES_Z + 2];     // with an empty border
-
-static float noise(int n) { n = (n << 13) ^ n; return 1 - ((n * (n * n * 15731 + 789221) + 1376312589) & 0x7FFFFFFF) / 1073741824.f; }
-
-// How far out a point is in a tube: below 1 is inside.
-static float in_tube(const Section *s, int sections, float x, float y, float z) {
-    for (int i = 1; i < sections; i++) {
-        if (z < s[i - 1].z || z >= s[i].z) continue;
-        float t = (z - s[i - 1].z) / (s[i].z - s[i - 1].z);
-        #define AT(part) (s[i - 1].part + (s[i].part - s[i - 1].part) * t)
-        float dy = y - AT(y), across = x / AT(wide), up = dy / (dy > 0 ? AT(up) : AT(down));
-        #undef AT
-        return across * across + up * up;
-    }
-    return 9;
+static void draw_drawing(int i, u32 *out) {
+    int lean = i % (2 * LEANS + 1) - LEANS, nose = i / (2 * LEANS + 1) % (2 * NOSES + 1) - NOSES;
+    int turn = i / (2 * LEANS + 1) / (2 * NOSES + 1) % (2 * TURNS + 1) - TURNS, chase = i >= DRAWINGS / 2;
+    ship_sprite(chase ? CHASE_ABOVE : CLASSIC_ABOVE, turn * TURN, nose * NOSE, lean * LEAN, chase ? CHASE_SIZE : 1, out);
 }
 
-static int material(float x, float y, float z) {
-    static const Section body[] = {{-26, 5.2f, 5.4f, 4.4f, 3.8f}, {-20, 5.6f, 7.0f, 5.0f, 4.4f}, {-8, 5.4f, 6.4f, 4.8f, 3.8f}, {2, 4.4f, 4.4f, 3.2f, 2.8f}, {10, 3.6f, 1.6f, 1.4f, 1.4f}};
-    static const Section nozzle[] = {{-29, 5.4f, 3.7f, 3.1f, 3.1f}, {-25, 5.4f, 3.7f, 3.1f, 3.1f}};
-    static const Section cabin[] = {{-16, 9.4f, 2.6f, 2.4f, 2}, {-11, 9.8f, 3.6f, 3.6f, 3}, {-5, 8.8f, 3.4f, 3.2f, 3}, {1, 6.8f, 1.6f, 1.4f, 2}};
-    static const Section pod[] = {{-28, 4.4f, 3.9f, 3.1f, 3.1f}, {-22, 4.4f, 4.3f, 3.4f, 3.3f}, {-12, 4.4f, 3.8f, 3.0f, 2.9f}, {-4, 4.2f, 1.6f, 1.3f, 1.3f}};
-    x = SDL_fabsf(x);
-    if (in_tube(cabin, 4, x, y, z) < 1) return y > 11.2f && z > -12.5f && z < -10.5f && x < 0.8f ? GLINT : GLASS;
-    float r = in_tube(nozzle, 2, x, y, z);
-    if (r < 1) return r < 0.35f && z < -27 ? NOTHING : r < 0.35f ? RING : PIPE;
-    r = in_tube(pod, 4, x - 10.6f, y, z);
-    if (r < 1) {
-        if (z < -26.6f && r < 0.62f) return NOTHING;        // the engine sits a little inside
-        if (z < -25 && r < 0.62f) return r < 0.2f ? HEAT : EMBER;
-        if (z < -26.6f) return RING;
-        return y < 3.2f ? DARK : z > -20 && z < -18 ? PIPE : STEEL;
-    }
-    if (in_tube(body, 5, x, y, z) < 1) return y < 3.8f ? DARK : x < 0.8f && z > -3 ? PIPE : y > 8 || z > 2 ? BLUE : STEEL;
-    if (x > 4 && x < 11 && y > 4.4f && y < 6.7f && z > -24 && z < -1 - (x - 4) * 1.4f) return z > -3.5f - (x - 4) * 1.4f ? PIPE : BLUE;      // wings
-    if (x > 4.6f && x < 6.2f && y > 8 && y < 12.6f && z > -24 && z < -14 - (y - 8) * 1.4f) return y > 11.4f ? PIPE : STEEL;                    // fins
-    return NOTHING;
+static int SDLCALL draw_drawings(void *unused) {
+    (void)unused;
+    for (int i = 0; i < DRAWINGS; i++) { draw_drawing(i, drawings[i]); SDL_SetAtomicInt(&drawn[i], 1); }
+    return 0;
 }
 
-static void face(const float *middle, int axis, int side, const float *colour) {
-    static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
-    static const float half[3] = {CUBE / 2, CUBE_HIGH / 2, CUBE / 2};
-    if (hull_count + 6 > SHIP_ROOM) { SDL_Log("The ship has too many cubes"); return; }
-    for (int i = 0; i < 6; i++) {
-        ShipVertex *o = &hull[hull_count++];
-        *o = (ShipVertex){.at = {middle[0], middle[1], middle[2], 1}};
-        int a = (axis + 1) % 3, b = (axis + 2) % 3;
-        o->at[axis] += side * half[axis];
-        o->at[a] += corner[i][0] * half[a];
-        o->at[b] += corner[i][1] * half[b];
-        o->normal[axis] = side;
-        memcpy(o->colour, colour, sizeof o->colour);
-    }
-}
-
-static void build_ship(void) {
-    #define PLACE(i, j, k) {((i) - (CUBES_X + 1) / 2) * CUBE, ((j) - 0.5f) * CUBE_HIGH, TAIL + ((k) - 0.5f) * CUBE}
-    for (int i = 1; i <= CUBES_X; i++) for (int j = 1; j <= CUBES_Y; j++) for (int k = 1; k <= CUBES_Z; k++) {
-        float p[3] = PLACE(i, j, k);
-        grid[i][j][k] = material(p[0], p[1], p[2]);
-    }
-    for (int i = 1; i <= CUBES_X; i++) for (int j = 1; j <= CUBES_Y; j++) for (int k = 1; k <= CUBES_Z; k++) {
-        int m = grid[i][j][k];
-        if (!m) continue;
-        float middle[3] = PLACE(i, j, k), colour[4], shade = 1 + 0.07f * noise(SDL_abs(i - (CUBES_X + 1) / 2) * 31 + j * 57 + k * 131);
-        for (int n = 0; n < 4; n++) colour[n] = paint[m][n] * (n < 3 ? shade : 1);
-        for (int axis = 0; axis < 3; axis++) for (int side = -1; side <= 1; side += 2) {
-            int at[3] = {i, j, k}, around = 0;
-            at[axis] += side;
-            if (grid[at[0]][at[1]][at[2]]) continue;
-            for (int n = 1; n < 3; n++) for (int d = -1; d <= 1; d += 2) {      // corners get less light
-                int beside[3] = {at[0], at[1], at[2]}, o = (axis + n) % 3;
-                beside[o] += d;
-                around += beside[0] >= 0 && beside[1] >= 0 && beside[2] >= 0 && beside[0] < CUBES_X + 2 && beside[1] < CUBES_Y + 2 && beside[2] < CUBES_Z + 2 && grid[beside[0]][beside[1]][beside[2]];
-            }
-            float lit[4] = {colour[0] * (1 - 0.13f * around), colour[1] * (1 - 0.13f * around), colour[2] * (1 - 0.13f * around), colour[3]};
-            face(middle, axis, side, colour[3] ? colour : lit);
-        }
-    }
-    #undef PLACE
-}
-
-static const float POD_X = 10.6f, POD_Y = 4.4f, POD_Z = -27;
+static int step_of(float x, float size, int most) { return SDL_clamp((int)SDL_floorf(x / size + 0.5f), -most, most); }
 
 // ---- Drawing -----------------------------------------------------------------
-
-typedef struct { float x, y, z, bank, nose, size; } Pose;
-
-static void turn(const Pose *p, const float *in, float *out, int move) {
-    float cb = SDL_cosf(p->bank), sb = SDL_sinf(p->bank), cn = SDL_cosf(p->nose), sn = SDL_sinf(p->nose);
-    float pivot_y = move ? 5 : 0, pivot_z = move ? -14 : 0;
-    float x = in[0], y = (in[1] - pivot_y) * (move ? TALL : 1), z = in[2] - pivot_z;
-    float a = y * cn + z * sn, b = z * cn - y * sn;
-    y = a * cb - x * sb;
-    x = x * cb + a * sb;
-    if (move) {
-        out[0] = p->x + x * p->size;
-        out[1] = p->y + (y / TALL + pivot_y) * p->size;
-        out[2] = p->z + (b + pivot_z) * p->size / ROW;
-    } else { out[0] = x; out[1] = y; out[2] = b; }
-}
 
 static void send(const void *data, int count, size_t size) {
     glBindBuffer_(GL_ARRAY_BUFFER, stream);
     glBufferData_(GL_ARRAY_BUFFER, count * size, data, GL_STREAM_DRAW);
 }
 
-static void ship_format(int on) {
-    for (int i = 0; i < 3; i++) {
-        glVertexAttribPointer_(i, 4, GL_FLOAT, GL_FALSE, sizeof(ShipVertex), (void *)(i * 4 * sizeof(float)));
-        if (i) { if (on) glEnableVertexAttribArray_(i); else glDisableVertexAttribArray_(i); }
-    }
-}
-
-static int whole_ship(const Pose *pose, ShipVertex *out) {
-    for (int i = 0; i < hull_count; i++) {
-        out[i] = hull[i];
-        turn(pose, hull[i].at, out[i].at, 1);
-        turn(pose, hull[i].normal, out[i].normal, 0);
-    }
-    return hull_count;
-}
-
-static void draw_ship(const Pose *pose, int hidden) {
-    static ShipVertex out[SHIP_ROOM];
-    int count = whole_ship(pose, out);
-    send(out, count, sizeof *out);
-    ship_format(1);
-    use(P_SHIP);
-    if (hidden) {                               // a tunnel in front of it: let it shine through
-        glUniform1f_(at("solid"), 0.3f);
-        glEnable_(GL_BLEND);
-        glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask_(GL_FALSE);
-        glDepthFunc_(GL_GREATER);
-        glDrawArrays_(GL_TRIANGLES, 0, count);
-        glDepthFunc_(GL_LESS);
-        glDepthMask_(GL_TRUE);
-        glDisable_(GL_BLEND);
-    }
-    glUniform1f_(at("solid"), 1);
-    glDrawArrays_(GL_TRIANGLES, 0, count);
-    ship_format(0);
-}
-
-// The flames are a few cubes behind each engine that change like the original's three pictures.
-static void draw_flames(const Pose *pose, float speed, int step) {
-    static const float corner[6][2] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
-    static ShipVertex out[2 * 5 * 7 * 36];
-    int count = 0, longest = 1 + (int)(speed * 3.5f) + step % 3;
-    for (int side = -1; side <= 1; side += 2) for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++) {
-        if (x && y) continue;
-        int length = x || y ? longest - 2 : longest;
-        for (int k = 0; k < length; k++) for (int f = 0; f < 6; f++) for (int j = 0; j < 6; j++) {
-            int axis = f / 2;
-            float p[3], n[3] = {0};
-            p[axis] = f & 1 ? 1 : -1; p[(axis + 1) % 3] = corner[j][0]; p[(axis + 2) % 3] = corner[j][1];
-            n[axis] = p[axis];
-            float q[3] = {side * POD_X + (x + p[0] / 2) * CUBE, POD_Y + (y + p[1] / 2) * CUBE_HIGH, POD_Z - (k + 0.5f - p[2] / 2) * CUBE};
-            ShipVertex *o = &out[count++];
-            *o = (ShipVertex){.at = {0, 0, 0, 1}};
-            turn(pose, q, o->at, 1);
-            turn(pose, n, o->normal, 0);
-            memcpy(o->colour, paint[k < length - 2 ? HEAT : EMBER], sizeof o->colour);
-        }
-    }
-    send(out, count, sizeof *out);
-    ship_format(1);
-    use(P_SHIP);
-    glUniform1f_(at("solid"), 1);
-    glDrawArrays_(GL_TRIANGLES, 0, count);
-    ship_format(0);
-}
-
-// The original's own explosion, as large as it was there, and in front of
-// everything: also of the block that was hit.
-static void draw_blast(int frame, float x, float y, float z) {
-    static const float corner[6][2] = {{0, 0}, {1, 0}, {1, 1}, {1, 1}, {0, 1}, {0, 0}};
-    ShipVertex v[6];
-    for (int i = 0; i < 6; i++) v[i] = (ShipVertex){{x + (corner[i][0] - 0.5f) * SHIP_WIDE, y + corner[i][1] * SHIP_HIGH, z, 1},
-        {(frame + corner[i][0]) * SHIP_WIDE, (1 - corner[i][1]) * SHIP_HIGH}};
-    send(v, 6, sizeof *v);
-    ship_format(1);
-    use(P_BLAST);
-    glUniform1i_(at("sprites"), 1);
-    glDisable_(GL_DEPTH_TEST);
-    glDrawArrays_(GL_TRIANGLES, 0, 6);
-    glEnable_(GL_DEPTH_TEST);
-    ship_format(0);
-}
-
 static GLuint dash_buffer;
-static int dash_count;
-static GLuint sprite_texture, scene_texture, dash_texture, font_texture;
+static int dash_count, dash_dial;
+static GLuint ship_texture, sprite_texture, scene_texture, dash_texture, font_texture;
 
 static void upload(GLuint t, int w, int h, const void *rgba, int smooth) {
     glBindTexture_(GL_TEXTURE_2D, t);
@@ -548,17 +353,17 @@ static int add_quad(float (*v)[4], int n, float x, float y, float w, float h, fl
     return n + 6;
 }
 
-static void words(const char *text, float x, float y, float size, float r, float g, float b) {
+static void words(const char *text, float x, float y, float r, float g, float b) {
     float v[32 * 6][4];
     int n = 0;
-    for (; *text && n < 32 * 6; text++, x += size) {
+    for (; *text && n < 32 * 6; text++, x += 8) {
         int c = *text & 127;
-        n = add_quad(v, n, x, y, size, size, (c % 16) / 16.f, (c / 16) / 8.f, (c % 16 + 1) / 16.f, (c / 16 + 1) / 8.f);
+        n = add_quad(v, n, x, y, 8, 8 * TALL, (c % 16) / 16.f, (c / 16) / 8.f, (c % 16 + 1) / 16.f, (c / 16 + 1) / 8.f);
     }
     use(P_PICTURE);
     glBindTexture_(GL_TEXTURE_2D, font_texture);
     glUniform2f_(at("picture_size"), 128, 64);
-    glUniform2f_(at("pixel"), size / 8 * height / SCREEN_HIGH, size / 8 * height / SCREEN_HIGH);
+    glUniform2f_(at("pixel"), width / wide_half / 2, height * TALL / SCREEN_HIGH);
     glUniform4f_(at("tint"), r, g, b, 1);
     screen_quads(v, n);
 }
@@ -569,7 +374,7 @@ static void build_dash(void) {
     if (dash_count && !memcmp(last.colours, road.colours, sizeof road.colours) && !memcmp(last.scene[FROM], road.scene[FROM], (SCREEN_H - FROM) * SCREEN_W)) return;
     last = road;
     const DashVertex *all;
-    dash_count = dash_build(&road, &all);
+    dash_count = dash_build(&road, &all, &dash_dial);
     glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
     glBufferData_(GL_ARRAY_BUFFER, dash_count * sizeof *all, all, GL_STATIC_DRAW);
 }
@@ -582,61 +387,56 @@ static void draw_words(void) {                  // "Road Completed" and the like
     upload(dash_texture, SCREEN_W, SCREEN_H, px, 1);
     use(P_PICTURE);
     glUniform2f_(at("picture_size"), SCREEN_W, SCREEN_H);
-    glUniform2f_(at("pixel"), height / SCREEN_HIGH, height * TALL / SCREEN_HIGH);
+    glUniform2f_(at("pixel"), width / wide_half / 2, height * TALL / SCREEN_HIGH);
     glUniform4f_(at("tint"), 1, 1, 1, 1);
     float bottom = SEEN_THROUGH / (float)SCREEN_H;
     screen_quads(v, add_quad(v, 0, -160, 0, 320, SCREEN_HIGH * bottom, 0, 0, 1, bottom));
 }
 
-static void draw_dash(float right, float up) {  // it stays where the original has it, and leans a little with the ship
+static void draw_dash(int whole) {               // or only the dial, in the corner
     static u8 shown[SCREEN_W * SCREEN_H];
     const DashVertex *live;
     host_shown(shown);
-    int count = dash_live(&road, shown, &live);
+    int dial, count = dash_live(&road, shown, &live, &dial);
+    if (!whole) count = dial;
     glClear_(GL_DEPTH_BUFFER_BIT);
     glEnable_(GL_DEPTH_TEST);
     glDisable_(GL_BLEND);
     use(P_DASH);
     glUniform1f_(at("half_width"), wide_half);
-    glUniform2f_(at("sway"), right, up);
+    glUniform1f_(at("aside"), whole ? 0 : SDL_floorf(-wide_half) + 160 + 46 - 162);
     glEnableVertexAttribArray_(1);
     for (int moving = 0; moving < 2; moving++) {
         if (moving) send(live, count, sizeof *live);
         else glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
         glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, sizeof *live, NULL);
         glVertexAttribPointer_(1, 4, GL_FLOAT, GL_FALSE, sizeof *live, (void *)offsetof(DashVertex, colour));
-        glDrawArrays_(GL_TRIANGLES, 0, moving ? count : dash_count);
+        int from = moving || whole ? 0 : dash_dial;
+        glDrawArrays_(GL_TRIANGLES, from, moving ? count : dash_count - from);
     }
     glDisableVertexAttribArray_(1);
     glDisable_(GL_DEPTH_TEST);
     glEnable_(GL_BLEND);
 }
 
-static void draw_instruments(const Step *s, float time) {
-    float v[6][4], size = 33, x = -wide_half + size + 9, y = SCREEN_HIGH - size - 9, done = (float)(s->z - 3) / SDL_max(road.length - 3, 1);
+static void draw_instruments(const Step *s) {
+    float v[6][4], y = SCREEN_HIGH - 14 * TALL, x = -SDL_floorf(wide_half) + 94;
     char text[24];
-    for (int p = P_DIAL; p <= P_BAR; p++) {
-        use(p);
-        glUniform4f_(at("values"), s->speed, s->air, s->fuel, done);
-        glUniform1f_(at("time"), time);
-        glUniform1f_(at("soft"), SCREEN_HIGH / height / size);
-        if (p == P_DIAL) add_quad(v, 0, x - size, y - size, size * 2, size * 2, -1, 1, 1, -1);
-        else add_quad(v, 0, -70, 8, 140, 4, -1, -1, 1, 1);
-        screen_quads((const float (*)[4])v, 6);
-    }
-    words("O2", x - 5.5f, y - 9, 5.5f, 0.85f, 0.89f, 0.89f);
-    words("FUEL", x - 11, y + 4, 5.5f, 0.85f, 0.89f, 0.89f);
+    use(P_BAR);
+    glUniform1f_(at("done"), (float)(s->z - 3) / SDL_max(road.length - 3, 1));
+    add_quad(v, 0, -70, 6 * TALL, 140, 4 * TALL, -1, -1, 1, 1);
+    screen_quads((const float (*)[4])v, 6);
     SDL_snprintf(text, sizeof text, "GRAVITY %d", road.gravity);
-    words(text, x + size + 6, SCREEN_HIGH - 16, 5.5f, 0.75f, 0.8f, 0.9f);
-    if (s->jump_help) words("JUMP-O MASTER", x + size + 6, SCREEN_HIGH - 25, 5.5f, 0.5f, 1, 0.6f);
+    words(text, x, y, 0.75f, 0.8f, 0.9f);
+    if (s->jump_help) words("JUMP-O MASTER", x, y - 10 * TALL, 0.5f, 1, 0.6f);
 }
 
-static void look(float *m, float ex, float ey, float ez, float pitch, float roll, float high, float aspect) {
-    // Projection * roll * pitch * move, column by column. Only what is needed: the camera looks along the road.
-    float f = 1 / SDL_tanf(high * SDL_PI_F / 360), n = 2, r = ROW * (ROAD_AHEAD + 8), c = SDL_cosf(pitch), s = SDL_sinf(pitch), cr = SDL_cosf(roll), sr = SDL_sinf(roll);
+static void look(float *m, float ex, float ey, float ez, float pitch, float high, float aspect) {
+    // Projection * pitch * move, column by column. Only what is needed: the camera looks along the road.
+    float f = 1 / SDL_tanf(high * SDL_PI_F / 360), n = 2, r = ROW * (ROAD_AHEAD + 8), c = SDL_cosf(pitch), s = SDL_sinf(pitch);
     float view[3][4] = {{1, 0, 0, -ex}, {0, c, s, -ey * c - ez * s}, {0, -s, c, ey * s - ez * c}}, t[4][4];
     for (int k = 0; k < 4; k++) {
-        float x = view[0][k] * cr - view[1][k] * sr, y = view[0][k] * sr + view[1][k] * cr, z = view[2][k], w = k == 3;
+        float x = view[0][k], y = view[1][k], z = view[2][k], w = k == 3;
         t[0][k] = x * f / aspect;
         t[1][k] = y * f;
         t[2][k] = z * (r + n) / (n - r) + w * 2 * r * n / (n - r);
@@ -656,11 +456,66 @@ static void set_common(Program p, int classic, const float *camera, const float 
     glUniform2f_(at("screen_size"), width, height);
 }
 
+static void draw_sprite(GLuint picture, float left, float top, float right, float bottom, const float *uv, const float *middle, float nearer, float usual, float scale, int hidden) {
+    const float v[6][4] = {{left, bottom, uv[0], uv[3]}, {right, bottom, uv[2], uv[3]}, {right, top, uv[2], uv[1]}, {right, top, uv[2], uv[1]}, {left, top, uv[0], uv[1]}, {left, bottom, uv[0], uv[3]}};
+    use(P_SPRITE);
+    glBindTexture_(GL_TEXTURE_2D, picture);
+    glUniform3f_(at("middle"), middle[0], middle[1], middle[2]);
+    glUniform2f_(at("cell"), scale / wide_half, scale / 100);        // one of the original's pixels
+    glUniform2f_(at("grid"), width, height);
+    glUniform1f_(at("nearer"), nearer);
+    glUniform1f_(at("usual"), usual);
+    send(v, 6, sizeof *v);
+    glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
+    if (hidden) {                               // a tunnel in front of it: let it shine through
+        glUniform1f_(at("solid"), 0.3f);
+        glEnable_(GL_BLEND);
+        glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glDepthMask_(GL_FALSE);
+        glDepthFunc_(GL_GREATER);
+        glDrawArrays_(GL_TRIANGLES, 0, 6);
+        glDepthFunc_(GL_LESS);
+        glDepthMask_(GL_TRUE);
+        glDisable_(GL_BLEND);
+    }
+    glUniform1f_(at("solid"), 1);
+    glDrawArrays_(GL_TRIANGLES, 0, 6);
+}
+
+static void draw_ship(int chase, float turn, float nose, float lean, int flame, const float *middle, float usual, int hidden) {
+    static u32 made[SPRITE_HIGH * SPRITE_WIDE], shown[SPRITE_HIGH * SPRITE_WIDE];
+    static int have = -1, have_flame;
+    int i = ((chase * (2 * TURNS + 1) + step_of(turn, TURN, TURNS) + TURNS) * (2 * NOSES + 1) + step_of(nose, NOSE, NOSES) + NOSES) * (2 * LEANS + 1) + step_of(lean, LEAN, LEANS) + LEANS;
+    if (i != have || flame != have_flame) {
+        const u32 *drawing = drawings[i];
+        if (!SDL_GetAtomicInt(&drawn[i])) {
+            if (i != have) draw_drawing(i, made);
+            drawing = made;
+        }
+        ship_flames(drawing, flame, shown);
+        upload(ship_texture, SPRITE_WIDE, SPRITE_HIGH, shown, 0);
+        have = i;
+        have_flame = flame;
+    }
+    static const float all[4] = {0, 0, 1, 1};
+    draw_sprite(ship_texture, -SPRITE_WIDE / 2, SPRITE_HIGH / 2, SPRITE_WIDE / 2, -SPRITE_HIGH / 2, all, middle, 0.25f, usual, 1, hidden);
+}
+
+// The original's own explosion, pixel for pixel, in front of everything: also
+// of the block that was hit.
+static void draw_blast(int frame, const float *middle, float usual, float scale) {
+    const float uv[4] = {frame / (float)BLAST_FRAMES, 0, (frame + 1) / (float)BLAST_FRAMES, SHIP_HIGH / (float)(SHIP_HIGH + SHADOW_LONG)};
+    glDisable_(GL_DEPTH_TEST);
+    draw_sprite(sprite_texture, -SHIP_WIDE / 2, SHIP_HIGH / 2, SHIP_WIDE - SHIP_WIDE / 2, -SHIP_HIGH / 2, uv, middle, 0, usual, scale, 0);
+    glEnable_(GL_DEPTH_TEST);
+}
+
 static void draw_scene(int view, const Step *a, const Step *b, float light) {
+    static const int flicker[4] = {0, 1, 2, 1};
     static double last_time;
     static float bank, nose, lift;
     double now = plat_time(), passed = SDL_clamp(now - last_time, 0, 0.1);
-    float t = SDL_clamp((float)((now - b->time) * 36), 0, 1), aspect = width / (float)height, clock = SDL_fmod(now, 1000);
+    float t = SDL_clamp((float)((now - b->time) * 36), 0, 1), aspect = wide_half / SCREEN_HIGH * 2;
     last_time = now;
     Step s = *b;
     s.z = a->z + (b->z - a->z) * t;
@@ -678,8 +533,8 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     lift += (above - lift) * (1 - SDL_expf(-(float)passed * 7));
 
     float camera[16], map[4], ship_z = away * away * 0.004f;     // after the end it leaves the camera behind
-    if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, -bank * 0.35f, 62, aspect);
-    else look(camera, s.x * 0.82f, 92 + lift * 0.45f, 158, -0.36f, -bank * 0.12f, 56, aspect);
+    if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, 62, aspect);
+    else look(camera, s.x * 0.82f, 92 + lift * 0.45f, 158, -0.36f, 56, aspect);
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
     float across = wide_half / 160, picture = SEEN_THROUGH * TALL;
     float zoom = classic || cockpit ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
@@ -718,21 +573,26 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
     glDrawArrays_(GL_TRIANGLES, first_vertex[from], first_vertex[to] - first_vertex[from]);
 
-    set_common(P_SHIP, classic, camera, map);
-    set_common(P_BLAST, classic, camera, map);
-    Pose pose = {s.x, s.y, ship_z + (classic ? -POD_Z / ROW : 0), bank, nose, 1};    // the original drew its tail at that place
-    if (!cockpit || away > 6) {
-        if (!s.burst) draw_ship(&pose, view == VIEW_CHASE && s.y > -1);
-        if (engines) draw_flames(&pose, s.speed, (int)(now * 36));
+    // Where the middle of the ship is, and how large things are there. The original drew its tail at the place that counts.
+    set_common(P_SPRITE, classic, camera, map);
+    float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), ship_z - (classic ? 0 : 14 / ROW)};
+    float usual = classic ? 1 : 158 * SDL_cosf(0.36f) + 14 * SDL_cosf(0.36f) + 87 * SDL_sinf(0.36f);
+    if (!s.burst && (!cockpit || away > 6)) {
+        // It shows the side that the viewer would see from the middle of the road, and turns where it is steered.
+        float seen = classic ? -s.x * 0.0033f : -s.x * 0.001f;
+        draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, engines ? flicker[(int)(now * 36) % 4] : -1, middle, usual, view == VIEW_CHASE && s.y > -1);
     }
     int frame = b->burst / BLAST_STEPS;
-    if (b->burst && frame < BLAST_FRAMES) draw_blast(frame, s.x, s.y + 1, cockpit ? 0.4f : classic ? 0 : -0.17f);
+    if (b->burst && frame < BLAST_FRAMES) {
+        float at_blast[3] = {s.x, s.y + 13, ship_z + (cockpit ? 0.4f : classic ? 0 : -14 / ROW)};
+        draw_blast(frame, at_blast, cockpit ? 0 : usual, cockpit ? 4 : 1);
+    }
 
     glDisable_(GL_DEPTH_TEST);
     glEnable_(GL_BLEND);
     glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    if (view == VIEW_CHASE) draw_instruments(&s, clock);
-    else draw_dash(-bank * 7, nose * 6);
+    draw_dash(view != VIEW_CHASE);
+    if (view == VIEW_CHASE) draw_instruments(&s);
     if (light < 1) {                // the game fades by changing its colours
         use(P_PICTURE);
         glBindTexture_(GL_TEXTURE_2D, font_texture);
@@ -750,8 +610,10 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
 
 // ---- Set-up -------------------------------------------------------------------
 
-static int make_target(int w, int h) {
-    if (shown_texture && width == w && height == h) return 1;
+static int make_target(int w, int h, int smooth) {
+    static int was_smooth;
+    if (shown_texture && width == w && height == h && smooth == was_smooth) return 1;
+    was_smooth = smooth;
     if (shown_texture) SDL_DestroyTexture(shown_texture);
     SDL_PropertiesID p = SDL_CreateProperties();
     // The renderer makes the texture, which this context can then draw into.
@@ -776,7 +638,7 @@ static int make_target(int w, int h) {
     }
     GLint most = 0;
     glGetIntegerv_(GL_MAX_SAMPLES, &most);
-    int samples = SDL_min(most, SAMPLES);
+    int samples = smooth ? SDL_min(most, SAMPLES) : 0;
     glBindRenderbuffer_(GL_RENDERBUFFER, multi_colour);
     glRenderbufferStorageMultisample_(GL_RENDERBUFFER, samples, GL_RGBA8, w, h);
     glBindRenderbuffer_(GL_RENDERBUFFER, multi_depth);
@@ -795,8 +657,8 @@ static int set_up(void) {
     GL_FUNCTIONS(X)
 #undef X
     int ok = build(P_SPACE, screen_vertex, scene_code, space_fragment) & build(P_PICTURE, screen_vertex, "", picture_fragment)
-           & build(P_ROAD, road_vertex, scene_code, road_fragment) & build(P_SHIP, ship_vertex, "", ship_fragment)
-           & build(P_BLAST, ship_vertex, "", blast_fragment) & build(P_DIAL, screen_vertex, "", dial_fragment) & build(P_BAR, screen_vertex, "", bar_fragment)
+           & build(P_ROAD, road_vertex, scene_code, road_fragment) & build(P_SPRITE, sprite_vertex, "", sprite_fragment)
+           & build(P_BAR, screen_vertex, "", bar_fragment)
            & build(P_DASH, dash_vertex, "", dash_fragment);
     if (!ok) return 0;
     glGenBuffers_(1, &road_buffer);
@@ -804,6 +666,7 @@ static int set_up(void) {
     glGenBuffers_(1, &dash_buffer);
     glGenTextures_(1, &scene_texture);
     glGenTextures_(1, &sprite_texture);
+    glGenTextures_(1, &ship_texture);
     glGenTextures_(1, &dash_texture);
     glGenTextures_(1, &font_texture);
     static u32 font[64][128];
@@ -811,7 +674,7 @@ static int set_up(void) {
         if (font8x8_basic[c][i / 8] >> (i % 8) & 1) font[c / 16 * 8 + i / 8][c % 16 * 8 + i % 8] = 0xFFFFFFFF;
     font[0][0] = font[0][1] = font[1][0] = font[1][1] = 0xFFFFFFFF;     // letter 0: a plain area
     upload(font_texture, 128, 64, font, 1);
-    build_ship();
+    SDL_DetachThread(SDL_CreateThread(draw_drawings, "ship", NULL));
     return 1;
 }
 
@@ -836,14 +699,14 @@ void view3d_reset(void) {
     shown_texture = NULL;
 }
 
-SDL_Texture *view3d_draw(int view, int w, int h) {
+SDL_Texture *view3d_draw(int view, int w, int h, float shape, int smooth) {
     static int have;
     Step a, b;
     float light;
     int id = context ? host_road_steps(&a, &b, &light) : 0;
     if (!id || w < 16 || h < 16) return NULL;
     SDL_GLContext theirs = SDL_GL_GetCurrentContext();
-    int ok = make_target(w, h);
+    int ok = make_target(w, h, smooth);
     if (ok) {
         SDL_FlushRenderer(renderer);
         SDL_GL_MakeCurrent(window, context);
@@ -868,7 +731,7 @@ SDL_Texture *view3d_draw(int view, int w, int h) {
             }
             upload(sprite_texture, BLAST_FRAMES * SHIP_WIDE, SHIP_HIGH + SHADOW_LONG, sprites, 0);
         }
-        wide_half = SCREEN_HIGH / 2 * w / h;
+        wide_half = SCREEN_HIGH / 2 * shape;
         glBindFramebuffer_(GL_FRAMEBUFFER, multi_target);
         draw_scene(view, &a, &b, light);
         glBindFramebuffer_(GL_READ_FRAMEBUFFER, multi_target);

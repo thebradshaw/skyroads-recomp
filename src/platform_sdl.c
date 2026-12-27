@@ -5,6 +5,7 @@
 #include "recomp.h"
 #include "settings.h"
 #include "view3d.h"
+#include "title.h"
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -144,6 +145,13 @@ static void next_view(void) {
     settings_save();
 }
 
+static void next_pixels(void) {
+    static const char *const names[PIXELS_COUNT] = {"as large as the original's", "half as large", "smooth"};
+    cfg.pixels = (cfg.pixels + 1) % PIXELS_COUNT;
+    say("Pixels in 3D", names[cfg.pixels]);
+    settings_save();
+}
+
 static void full_screen(int on) {
     cfg.fullscreen = on;
     SDL_SetWindowFullscreen(window, on);
@@ -155,6 +163,7 @@ static void hot_key(SDL_KeyboardEvent *k) {
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F7) toggle("CRT look", &cfg.crt);
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F5) next_view();
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F6) toggle("Wide screen", &cfg.wide);
+    else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F8) next_pixels();
 }
 
 // ---- Picture ----------------------------------------------------------------
@@ -230,7 +239,7 @@ static void curved(SDL_Texture *t, const SDL_FRect *dst, const SDL_FRect *part, 
     SDL_RenderGeometry(renderer, t, vx, (N + 1) * (N + 1), index, n);
 }
 
-static int draw_crt(SDL_Texture *picture, const SDL_FRect *dst) {
+static int draw_crt(SDL_Texture *picture, const SDL_FRect *dst, int smooth) {
     static int have_w;
     int w = (int)(SCREEN_H * 1.2f * dst->w / dst->h + 0.5f);      // wider for a wide picture
     if (w != have_w) {
@@ -243,7 +252,7 @@ static int draw_crt(SDL_Texture *picture, const SDL_FRect *dst) {
     if (!glow) glow = target(w / 4 + 1, SCREEN_H / 4);
     if (!sharp || !glow || !make_mask((int)dst->w, (int)dst->h)) return 0;
     SDL_FRect big = {0, 0, w * 4, SCREEN_H * 4}, small = {0, 0, w / 4.f, SCREEN_H / 4};
-    SDL_SetTextureScaleMode(picture, picture == texture ? SDL_SCALEMODE_NEAREST : SDL_SCALEMODE_LINEAR);
+    SDL_SetTextureScaleMode(picture, smooth ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
     SDL_SetRenderTarget(renderer, sharp);
     SDL_RenderTexture(renderer, picture, NULL, &big);
     SDL_SetRenderTarget(renderer, glow);
@@ -265,6 +274,23 @@ static SDL_FRect largest(int ow, int oh, float ratio) {
     return (SDL_FRect){SDL_floorf((ow - w) / 2), SDL_floorf((oh - h) / 2), SDL_floorf(w), SDL_floorf(h)};
 }
 
+static SDL_Texture *title;
+
+static SDL_Texture *draw_title(float shape) {         // NULL if the title isn't on the screen
+    static u32 px[SCREEN_W * 2 * SCREEN_H], colours[256];
+    static u8 shown[SCREEN_W * SCREEN_H];
+    static int have;
+    int w = SDL_min((int)(SCREEN_H * 0.6f * shape + 0.5f) * 2, SCREEN_W * 2);
+    host_shown(shown);
+    host_colours(colours);
+    if (!title_wide(shown, colours, w, px)) return NULL;
+    if (title && w != have) { SDL_DestroyTexture(title); title = NULL; }
+    if (!title) title = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, SCREEN_H);
+    have = w;
+    if (title) SDL_UpdateTexture(title, NULL, px, w * 4);
+    return title;
+}
+
 static void draw(void) {
     static u32 frame[SCREEN_W * SCREEN_H];
     int ow, oh;
@@ -272,21 +298,27 @@ static void draw(void) {
     // The original's 320x200 picture filled a 4:3 screen, so a pixel is 1.2 times as high as it is wide.
     SDL_FRect dst = largest(ow, oh, 4 / 3.f);
     SDL_Texture *picture = NULL;
+    SDL_FRect wide = cfg.wide ? largest(ow, oh, SDL_clamp(ow / (float)oh, 4 / 3.f, 2.4f)) : dst;
+    float shape = wide.w / wide.h;
+    int smooth = 0;
     if (have_3d && cfg.view != VIEW_ORIGINAL) {
-        SDL_FRect wide = cfg.wide ? largest(ow, oh, SDL_clamp(ow / (float)oh, 4 / 3.f, 2.4f)) : dst;
-        picture = view3d_draw(cfg.view, (int)wide.w, (int)wide.h);
+        int lines = cfg.pixels == PIXELS_FINE ? SCREEN_H * 2 : SCREEN_H;
+        smooth = cfg.pixels == PIXELS_SMOOTH;
+        if (smooth) picture = view3d_draw(cfg.view, (int)wide.w, (int)wide.h, shape, 1);
+        else picture = view3d_draw(cfg.view, (int)(lines * 0.6f * shape + 0.5f) * 2, lines, shape, 0);
         if (picture) dst = wide;
     }
+    if (!picture && cfg.wide && shape > 1.36f && (picture = draw_title(shape))) { dst = wide; smooth = 0; }
     if (!picture) {
+        smooth = 0;
         host_picture(frame);
         SDL_UpdateTexture(texture, NULL, frame, SCREEN_W * 4);
         picture = texture;
     }
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
-    if (!cfg.crt || !draw_crt(picture, &dst)) {
-        if (picture != texture) SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_NEAREST);
-        else if (!SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_PIXELART)) SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
+    if (!cfg.crt || !draw_crt(picture, &dst, smooth)) {
+        if (smooth || !SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_PIXELART)) SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_NEAREST);
         SDL_RenderTexture(renderer, picture, NULL, &dst);
     }
     if (plat_time() < note_until) {
@@ -355,6 +387,8 @@ static void events(void) {
             if (mask) SDL_DestroyTexture(mask);
             sharp = glow = mask = NULL;
             view3d_reset();
+            if (title) SDL_DestroyTexture(title);
+            title = NULL;
             break;
     }
     read_actions();

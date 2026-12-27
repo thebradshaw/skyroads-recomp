@@ -54,6 +54,7 @@ typedef struct {
 } Road;
 int host_road_steps(Step *before, Step *latest, float *light);   // the road's id; light: 0 = faded out
 void host_road_info(Road *out);
+void host_colours(u32 *argb);                         // and what those numbers look like now
 void host_shown(u8 *out);                              // the game's screen, as numbers of colours
 void host_dashboard(u32 *argb);           // dashboard and messages alone, the rest transparent
 

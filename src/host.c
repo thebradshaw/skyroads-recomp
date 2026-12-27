@@ -95,13 +95,23 @@ static void present(void) {
     plat_video_unlock();
 }
 
+static void palette(u32 *out) {
+    for (int i = 0; i < 256; i++) {
+        out[i] = 0xFF;
+        for (int k = 0; k < 3; k++) out[i] = out[i] << 8 | (shown_dac[i * 3 + k] << 2 | shown_dac[i * 3 + k] >> 4);
+    }
+}
+
+void host_colours(u32 *out) {
+    plat_video_lock();
+    palette(out);
+    plat_video_unlock();
+}
+
 void host_picture(u32 *out) {
     u32 pal[256];
     plat_video_lock();
-    for (int i = 0; i < 256; i++) {
-        pal[i] = 0xFF;
-        for (int k = 0; k < 3; k++) pal[i] = pal[i] << 8 | (shown_dac[i * 3 + k] << 2 | shown_dac[i * 3 + k] >> 4);
-    }
+    palette(pal);
     for (int i = 0; i < SCREEN_W * SCREEN_H; i++) out[i] = pal[shown[i]];
     plat_video_unlock();
 }
