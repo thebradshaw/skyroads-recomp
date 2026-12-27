@@ -1,12 +1,13 @@
-// The first screen of the program: the two games, settings, controls and the
-// games' files. It draws everything anew each frame. Mouse, keyboard and
+// The first screen of the program: the two games, settings, controls, the
+// soundtrack and the games' files. It draws everything anew each frame. Mouse, keyboard and
 // gamepad all move one "focus", which is remembered by the widget's number.
 #include "launcher.h"
+#include "music.h"
 #include "pictures.h"
 #include "settings.h"
 #include <stdlib.h>
 
-enum { SETTINGS, CONTROLS, FILES, PAGES };
+enum { SETTINGS, CONTROLS, SOUNDTRACK, FILES, PAGES };
 enum { W_PLAY = 1, W_NAV = W_PLAY + 2, W_PAGE = 100, W_MAX = 400 };     // widget numbers; "Quit" comes after the pages
 #define GEOMETRY(...) ((Box){__VA_ARGS__})
 
@@ -129,9 +130,15 @@ static const struct { const char *name, *what, *key; int *value; const Choice *c
     {"Sound effects", NULL, NULL, &cfg.effects, volumes},
 };
 
+static void draw_switch(float x, float y, float t) {
+    ui_box(GEOMETRY(x, y, 46, 25), 13, ui_mix(off, purple, t));
+    ui_box(GEOMETRY(x + 3 + t * 21, y + 3, 19, 19), 10, (Color){255, 255, 255, 255});
+}
+
 static void change(int *value, int to) {
     if (value == &cfg.fullscreen) full_screen(to);
     else *value = to;
+    audio_music = cfg.music;                // also what plays here
 }
 
 static void draw_settings(Box in) {
@@ -159,10 +166,8 @@ static void draw_settings(Box in) {
             float t = ease(&slide[id], on);
             ui_box(b, 12, ui_mix(card, card_lit, glow[id]));
             ui_paragraph(14.5f, b.x + 18, b.y + 43, b.w - 36, quiet, settings[i].what);
-            Box s = {b.x + b.w - 18 - 46, b.y + 14, 46, 25};
-            ui_box(s, 13, ui_mix(off, purple, t));
-            ui_box(GEOMETRY(s.x + 3 + t * 21, s.y + 3, 19, 19), 10, (Color){255, 255, 255, 255});
-            ui_text(BODY, 14, s.x - 9, s.y + s.h / 2, 1, on ? text : faint, on ? "On" : "Off");
+            draw_switch(b.x + b.w - 18 - 46, b.y + 14, t);
+            ui_text(BODY, 14, b.x + b.w - 73, b.y + 26.5f, 1, on ? text : faint, on ? "On" : "Off");
             ring(id, b, 12);
         }
         ui_text(BODY, 20, b.x + 18, b.y + 26, 0, text, settings[i].name);
@@ -238,6 +243,76 @@ static void draw_controls(Box in) {
     ui_text(BODY, 14.5f, in.x + 4, y + 12, 0, quiet, line);
     ui_paragraph(14.5f, in.x + 4, y + 26, in.w - 200, faint, "On a gamepad, Jump also chooses in menus, Start leaves a road, and Pause leaves the game from its main menu.");
     if (button(W_PAGE + 40, GEOMETRY(in.x + in.w - 170, y, 170, 38), "Reset controls", 0)) settings_reset_controls();
+}
+
+// ---- Soundtrack -------------------------------------------------------------
+
+static int song = -1;                   // the one that plays here
+static double song_time, lengths[SONGS];
+
+static void play_song(int n) {
+    int game = ready[chosen] ? chosen : !chosen;            // both have the same songs
+    song = n >= 0 && ready[game] && data_set_source(cfg.game[game]) && music_play(n) ? n : -1;
+    if (song < 0) music_play(-1);
+    song_time = now;
+}
+
+static void load_lengths(void) {
+    int game = ready[chosen] ? chosen : !chosen;
+    int there = ready[game] && data_set_source(cfg.game[game]);
+    for (int i = 0; i < SONGS; i++) lengths[i] = there ? music_length(i) : 0;
+}
+
+static void clock_text(char *out, size_t n, double seconds) { SDL_snprintf(out, n, "%d:%02d", (int)seconds / 60, (int)seconds % 60); }
+
+// A song to listen to. Those of the roads can be switched off.
+static void draw_song(Box b, int n, const char *title) {
+    int id = W_PAGE + n * 2, here = song == n, road = n - FIRST_ROAD_SONG, on = road < 0 || (cfg.songs >> road & 1);
+    Box listen = {b.x, b.y, road < 0 ? b.w : b.w - 82, b.h}, change = {b.x + b.w - 74, b.y, 74, b.h};
+    if (widget(id, listen)) play_song(here ? -1 : n);
+    here = song == n;
+    ui_box(listen, 10, ui_mix(here ? (Color){104, 178, 255, 46} : card, bright, glow[id] * 0.6f));
+    if (here) ui_box(GEOMETRY(b.x + 18, b.y + b.h / 2 - 7, 14, 14), 2, blue);
+    else ui_triangle(b.x + 25, b.y + b.h / 2, 17, 1, on ? blue : faint);
+    ui_text(BODY, 17, b.x + 48, b.y + b.h / 2, 0, here ? blue : on ? text : faint, title);
+    char time[40], all[16];
+    clock_text(all, sizeof all, lengths[n]);
+    if (here) {
+        clock_text(time, sizeof time, SDL_fmod(now - song_time, SDL_max(lengths[n], 1)));
+        SDL_snprintf(time + SDL_strlen(time), sizeof time - SDL_strlen(time), " / %s", all);
+    } else SDL_strlcpy(time, lengths[n] > 0 ? all : "", sizeof time);
+    ui_text(BODY, 14, listen.x + listen.w - 16, b.y + b.h / 2, 1, here ? text : faint, time);
+    ring(id, listen, 10);
+    if (road < 0) return;
+    if (widget(id + 1, change)) { cfg.songs ^= 1 << road; on = !on; }
+    ui_box(change, 10, ui_mix(card, card_lit, glow[id + 1]));
+    draw_switch(change.x + 14, b.y + b.h / 2 - 12.5f, ease(&slide[id + 1], on));
+    ring(id + 1, change, 10);
+}
+
+static void draw_soundtrack(Box in) {
+    float w = (in.w - 16) / 2, h = 48, y = in.y;
+    draw_song(GEOMETRY(in.x, y, w, h), INTRO_SONG, "Intro");
+    draw_song(GEOMETRY(in.x + w + 16, y, w, h), MENU_SONG, "Menus");
+    y += h + 34;
+    int count = 0;
+    for (int i = 0; i < ROAD_SONGS; i++) count += cfg.songs >> i & 1;
+    char line[100];
+    if (count) SDL_snprintf(line, sizeof line, "%d of %d on. Each road plays one of them, picked at random.", count, ROAD_SONGS);
+    else SDL_strlcpy(line, "All are off, so roads have no music.", sizeof line);
+    ui_text(TITLE, 19, in.x, y, 0, text, "On the roads");
+    ui_text(BODY, 14.5f, in.x + in.w, y, 1, quiet, line);
+    y += 22;
+    for (int i = 0; i < ROAD_SONGS; i++) {              // down the first column, then the second
+        char title[24];
+        SDL_snprintf(title, sizeof title, "Road music %d", i + 1);
+        draw_song(GEOMETRY(in.x + i / 6 * (w + 16), y + i % 6 * (h + 8), w, h), FIRST_ROAD_SONG + i, title);
+    }
+    y += 6 * (h + 8) + 8;
+    if (button(W_PAGE + 60, GEOMETRY(in.x, y, 150, 40), "Turn all on", 0)) cfg.songs = (1 << ROAD_SONGS) - 1;
+    if (button(W_PAGE + 61, GEOMETRY(in.x + 162, y, 150, 40), "Turn all off", 0)) cfg.songs = 0;
+    if (!ready[0] && !ready[1]) ui_text(BODY, 14.5f, in.x + in.w, y + 20, 1, quiet, "Add a game to hear its music.");
+    else if (!cfg.music) ui_text(BODY, 14.5f, in.x + in.w, y + 20, 1, quiet, "The music volume is off in Settings.");
 }
 
 // ---- Game files -------------------------------------------------------------
@@ -358,11 +433,13 @@ static void find_games(void) {
 static void go(int to);
 
 static void added(int game) {
+    play_song(-1);
     char line[120];
     SDL_snprintf(line, sizeof line, ready[!game] ? "Both games are ready to play." : "%s is ready to play. You can add %s too.", names[game], names[!game]);
     say(0, line);
     load_pictures();
     settings_save();
+    load_lengths();
     chosen = game;
     focus = W_PLAY + game;
 }
@@ -495,8 +572,8 @@ static void draw_play(int i) {
 }
 
 static void draw(void) {
-    static const char *const pages[PAGES + 1] = {"Settings", "Controls", "Game files", "Quit"};
-    static void (*const draw_page[PAGES])(Box) = {draw_settings, draw_controls, draw_files};
+    static const char *const pages[PAGES + 1] = {"Settings", "Controls", "Soundtrack", "Game files", "Quit"};
+    static void (*const draw_page[PAGES])(Box) = {draw_settings, draw_controls, draw_soundtrack, draw_files};
     int w, h;
     SDL_GetRenderOutputSize(renderer, &w, &h);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
@@ -514,6 +591,7 @@ static void draw(void) {
         ui_box(n, 10, ui_mix(here ? (Color){60, 66, 120, 200} : (Color){13, 13, 34, 205}, (Color){84, 92, 160, 220}, glow[id]));
         if (here) ui_box(GEOMETRY(n.x, n.y + 11, 4, 24), 2, blue);
         ui_text(BODY, 21, n.x + 20, n.y + n.h / 2, 0, here ? blue : text, pages[i]);
+        if (i == SOUNDTRACK && song >= 0) ui_triangle(n.x + n.w - 24, n.y + n.h / 2, 12, 1, blue);
         if (i == FILES && !ready[0] && !ready[1]) ui_box(GEOMETRY(n.x + n.w - 28, n.y + 18, 10, 10), 5, red);
         ring(id, n, 10);
     }
@@ -634,6 +712,10 @@ int launcher_run(SDL_Window *w, SDL_Renderer *r, const char *save, int have_3d) 
     pressed = 0;
     listening = -1;
     load_pictures();
+    load_lengths();
+    audio_music = cfg.music;
+    play_song(-1);
+    plat_ready();
     for (double next = 0; result == -2;) {
         now = plat_time();
         SDL_Event e;
@@ -645,10 +727,12 @@ int launcher_run(SDL_Window *w, SDL_Renderer *r, const char *save, int have_3d) 
         SDL_UnlockMutex(answer_lock);
         if (path[0]) take_files(path);
         watch();
+        music_run(now + 0.25);                  // ahead, in case a picture takes long
         draw();
         next = SDL_max(next + 1 / 125., now);           // in case the display does not set the pace
         plat_wait(next);
     }
+    play_song(-1);
     if (result >= 0) cfg.last = result;
     settings_save();
     ui_forget();

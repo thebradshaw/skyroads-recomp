@@ -19,4 +19,5 @@ enum { ROAD_READY, ROAD_STEP, ROAD_FINISHED, ROAD_LEFT };   // what happens on a
     X(void, host_poll, (int)) X(void, host_int, (int)) X(void, dispatch, (u16)) \
     X(void, redirect, (u16)) X(void, bad_code, (int)) X(void, divide_error, (void)) \
     X(void, host_idle, (void)) X(void, host_clock, (void)) X(void, host_menu, (int)) X(void, host_road, (int)) \
-    X(void, host_logo, (int)) X(void, host_levels, (int))
+    X(void, host_logo, (int)) X(void, host_levels, (int)) \
+    X(u16, host_road_song, (u16)) X(int, host_no_song, (int))

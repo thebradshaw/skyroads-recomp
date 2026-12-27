@@ -21,6 +21,7 @@ typedef struct {
     int hud;               // the instruments in the 3D view: HUD_...
     int fps;               // most pictures a second, 0 = as many as the display shows
     int music, effects;    // volumes, 0 to 100
+    int songs;             // for the roads: a bit for each that may play
     int last;              // the game played last: 0 = SkyRoads, 1 = Xmas Special
     char game[2][1024];    // the player's copies of the two, each a folder or a ZIP
     int key[A_COUNT][2];   // SDL scancodes, 0 = none

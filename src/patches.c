@@ -48,6 +48,9 @@ const Patch patches[] = {
     {0x0BE3, "host_road(ROAD_STEP);"},                      // drawing a picture of the road
     {0x0E58, "host_road(ROAD_FINISHED);"},                  // flying on after the end
     {0x2CA5, "host_road(ROAD_LEFT);"},                      // faded out
+    // The game starts every road with one of 12 songs, drawn by lot. The player may have some of them left out, or all.
+    {0x02C0, "R.di=host_road_song(R.di);"},
+    {0x57C7, "if(host_no_song(r16(S_ss.base,(u16)(R.bp+4))))goto L5872;"},      // about to load one
     // Whatever the game's Controls menu says, play with the keys, which gamepads
     // press too. There is no DOS joystick or mouse, so the ship would not react.
     {0x0710, "if(R.ax==1||R.ax==2)R.ax=0;"},                // getting the device ready

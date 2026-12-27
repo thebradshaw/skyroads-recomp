@@ -58,7 +58,7 @@ if(NOT HEADLESS_ONLY)
     OUTPUT ${GEN}/fonts.c
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed.py ${GEN}/fonts.c font_body=${FONTS}/Nunito.ttf font_title=${FONTS}/RussoOne.ttf
     DEPENDS tools/embed.py ${FONTS}/Nunito.ttf ${FONTS}/RussoOne.ttf)
-  add_executable(skyroads WIN32 src/platform_sdl.c src/launcher.c src/backdrop.c src/ui.c src/pictures.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
+  add_executable(skyroads WIN32 src/platform_sdl.c src/launcher.c src/backdrop.c src/ui.c src/pictures.c src/music.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
   target_include_directories(skyroads PRIVATE third_party/stb)
   if(WIN32)
     target_sources(skyroads PRIVATE res/skyroads.rc)

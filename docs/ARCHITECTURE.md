@@ -31,7 +31,7 @@ In a pipe the ship shows only through the opening behind it (`draw_opening`), an
 
 The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
 
-By default the view has the original's 200 lines, without smoothing, and the window enlarges it (`pixels` in settings.ini). The ship and the explosion are then drawn pixel for pixel.
+By default the view has 400 lines, twice the original's, without smoothing, and the window enlarges it. `pixels` in settings.ini can make it 200 or the window's own. The ship and the explosion are then drawn pixel for pixel.
 
 ## The title screen and the level select
 On a wide screen `src/title.c` completes the title's road and clouds at both sides. It works with the numbers of the picture's colours, so the sides fade together with it. While the logo slides in, `host_logo` hands over its picture, and the two halves set out from the edges of the wide screen, in the original's half second.
@@ -43,6 +43,9 @@ On a wide screen `src/title.c` completes the title's road and clouds at both sid
 
 A ZIP that the player chose, dropped or downloaded is copied to `games` in the save folder. One that lies next to the program is used where it is.
 
+## Music
+The game draws one of 12 songs whenever a road is chosen from the menu. `host_road_song` draws again if the player switched that one off, and `host_no_song` keeps the game from loading any if all are off. In the launcher `src/music.c` plays the songs itself. Its writes to the AdLib were compared with the game's own for 45 seconds of the intro: they are the same.
+
 ## Useful addresses
 | DS | |
 |---|---|
@@ -51,6 +54,7 @@ A ZIP that the player chose, dropped or downloaded is copied to `games` in the s
 | 9628, 962A | ship's distance: fraction, rows |
 | 54B8, 9342, 4576 | speeds: forward, up, sideways |
 | 933C, 9600, 5488 | input: speed up or down, steer, jump |
+| 0BC2 | the song at hand: 0 intro, 1 menus, 2 to 13 roads |
 | 933E | road number, 0 to 29 |
 | 1638 | the unpacked road, 7 words a row: bits 0-3 colour of the ground, 4-7 of the block's top, 8-11 kind (1 tunnel, 2 low block, 3 with a tunnel, 4 high block, 5 with a tunnel) |
 | 41CE | rows in the road |

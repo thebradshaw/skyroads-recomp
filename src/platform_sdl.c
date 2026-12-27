@@ -506,11 +506,13 @@ static void play(const char *save) {
     }
     if (!built && !recomp_build(error, sizeof error)) fatal("%s", error);
     built = 1;
+    if (audio) SDL_PauseAudioStreamDevice(audio);       // until the game is ready
     read_actions();                             // what chose the game may still be held down, and isn't meant for it
     host_reset();
     title_forget();
     have_levels = 0;
     SDL_SetAtomicInt(&game_over, 0);
+    host_road_songs = cfg.songs;
     audio_music = cfg.music;
     audio_effects = cfg.effects;
     SDL_SetWindowTitle(window, data_is_xmas() ? "SkyRoads Xmas Special" : "SkyRoads");

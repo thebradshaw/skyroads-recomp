@@ -293,6 +293,27 @@ void host_road_info(Road *out) {
     plat_video_unlock();
 }
 
+// ---- Songs ------------------------------------------------------------------
+
+int host_road_songs = (1 << ROAD_SONGS) - 1;
+
+u16 host_road_song(u16 drawn) {
+    static int last = -1;
+    int fit[ROAD_SONGS], n = 0;
+    if (!(host_road_songs >> drawn & 1)) {
+        for (int i = 0; i < ROAD_SONGS; i++) if (host_road_songs >> i & 1) fit[n++] = i;
+        for (int i = 0; i < n && n > 1; i++) if (fit[i] == last) fit[i] = fit[--n];     // not the same twice in a row
+        if (n) drawn = fit[host_peek(CLOCK) % n];
+    }
+    return last = drawn;
+}
+
+int host_no_song(int song) {                // the first two are for the intro and the menus
+    if (song < 2 || host_road_songs) return 0;
+    host_poke(0x0BC2, 0xFFFF);              // the song at hand, so that the menu starts its own again
+    return 1;
+}
+
 // The title's logo and the choice of a road, for wide screens.
 static Logo logo;
 static double logo_time;

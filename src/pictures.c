@@ -12,7 +12,7 @@ static u32 take(Bits *b, int n) {
 
 // Three numbers of bits come first: for the length of a repeat, for one that
 // begins near and for one that begins far back. Returns the bytes it read.
-static u32 unpack(const u8 *in, u32 size, u8 *out, u32 n) {
+u32 picture_unpack(const u8 *in, u32 size, u8 *out, u32 n) {
     if (size < 3 || in[0] > 16 || in[1] > 16 || in[2] > 16) return 0;
     Bits b = {in, size, 24};
     for (u32 at = 0; at < n;) {
@@ -43,7 +43,7 @@ Picture picture_read(const GameFile *f, int n, int see_through) {
             int h = d[6] | d[7] << 8, w = d[8] | d[9] << 8;
             if (!w || !h || w > SCREEN_W || h > SCREEN_H) break;
             u8 *px = malloc(w * h);
-            u32 used = px ? unpack(d + 10, f->size - at - 10, px, w * h) : 0;
+            u32 used = px ? picture_unpack(d + 10, f->size - at - 10, px, w * h) : 0;
             if (used && !n-- && (p.argb = malloc(w * h * 4))) {
                 for (int i = 0; i < w * h; i++) p.argb[i] = see_through && !px[i] ? 0 : colours[px[i]];
                 p.w = w;

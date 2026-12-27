@@ -27,6 +27,10 @@ void host_clock(void);                                // the same, but only if t
 void host_road(int event);
 void host_logo(int sliding);
 void host_levels(int on);
+enum { ROAD_SONGS = 12 };
+extern int host_road_songs;                           // which of them may play, a bit for each
+u16 host_road_song(u16 drawn);                        // another one if that may not
+int host_no_song(int song);                           // 1 if a road shall have none
 u16 host_peek(u16 at);                                // a word of the game's data
 void host_poke(u16 at, u16 value);
 
