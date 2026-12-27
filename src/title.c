@@ -52,9 +52,28 @@ static u8 beyond(int off, int y, int right) {
     #undef PICTURE
 }
 
-int title_wide(const u8 *screen, const u32 *colours, int wide, u32 *out) {
+// The original's logo comes from both edges of the picture at once: every other line from the right, the
+// rest from the left. Here they set out from the edges of the wide screen and arrive at the same time.
+static void slide(const Logo *logo, const u32 *colours, int wide, u32 *out) {
+    int side = (wide - SCREEN_W) / 2, left = SCREEN_W, right = 0;
+    for (int y = 0; y < logo->lines; y++) for (int x = 0; x < SCREEN_W; x++) if (logo->picture[y][x] >= logo->first_colour) {
+        if (x < left) left = x;
+        if (x > right) right = x;
+    }
+    int start[2] = {SCREEN_W + side - left, -(right + 1 + side)};
+    for (int y = 0; y < logo->lines; y++) {
+        int at = side + (int)floorf(start[y & 1] * logo->way + 0.5f);
+        for (int x = 0; x < SCREEN_W; x++) {
+            int c = logo->picture[y][x];
+            if (c >= logo->first_colour && x + at >= 0 && x + at < wide) out[(logo->first + y) * wide + x + at] = colours[c];
+        }
+    }
+}
+
+int title_wide(const u8 *screen, const u32 *colours, const Logo *logo, int wide, u32 *out) {
     if (!title_shown(screen, colours)) return 0;
     if (!have_clean) { memcpy(clean, screen, sizeof clean); have_clean = 1; }
+    if (logo) screen = clean[0];
     int side = (wide - SCREEN_W) / 2;
     for (int y = 0; y < SCREEN_H; y++) {
         u32 *row = out + y * wide;
@@ -62,5 +81,6 @@ int title_wide(const u8 *screen, const u32 *colours, int wide, u32 *out) {
         for (int x = 0; x < SCREEN_W; x++) row[side + x] = colours[screen[y * SCREEN_W + x]];
         for (int x = side + SCREEN_W; x < wide; x++) row[x] = colours[beyond(x - side - SCREEN_W, y, 1)];
     }
+    if (logo) slide(logo, colours, wide, out);
     return 1;
 }

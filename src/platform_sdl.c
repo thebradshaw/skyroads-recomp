@@ -6,6 +6,7 @@
 #include "settings.h"
 #include "view3d.h"
 #include "title.h"
+#include "levels.h"
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -276,14 +277,26 @@ static SDL_FRect largest(int ow, int oh, float ratio) {
 
 static SDL_Texture *title;
 
-static SDL_Texture *draw_title(float shape) {         // NULL if the title isn't on the screen
+static int levels_wide(const u8 *shown, const u32 *colours, int w, u32 *px) {
+    static u8 picture[SCREEN_W * SCREEN_H], palette[768], stone[SCREEN_W * 2 * SCREEN_H];
+    static int have;
+    if (!host_levels_shown(picture, palette)) return 0;
+    if (w != have) levels_sides(picture, palette, w, stone);
+    have = w;
+    for (int i = 0; i < w * SCREEN_H; i++) px[i] = colours[stone[i]];
+    for (int y = 0; y < SCREEN_H; y++) for (int x = LEVELS_EDGE; x < SCREEN_W - LEVELS_EDGE; x++) px[y * w + (w - SCREEN_W) / 2 + x] = colours[shown[y * SCREEN_W + x]];
+    return 1;
+}
+
+static SDL_Texture *draw_title(float shape) {         // or the choice of a road; NULL if neither is on the screen
     static u32 px[SCREEN_W * 2 * SCREEN_H], colours[256];
     static u8 shown[SCREEN_W * SCREEN_H];
+    static Logo logo;
     static int have;
-    int w = SDL_min((int)(SCREEN_H * 0.6f * shape + 0.5f) * 2, SCREEN_W * 2);
+    int slides = host_logo_sliding(&logo), w = SDL_min((int)(SCREEN_H * 0.6f * shape + 0.5f) * 2, SCREEN_W * 2);
     host_shown(shown);
     host_colours(colours);
-    if (!title_wide(shown, colours, w, px)) return NULL;
+    if (!levels_wide(shown, colours, w, px) && !title_wide(shown, colours, slides ? &logo : NULL, w, px)) return NULL;
     if (title && w != have) { SDL_DestroyTexture(title); title = NULL; }
     if (!title) title = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, SCREEN_H);
     have = w;

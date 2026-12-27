@@ -30,7 +30,8 @@ const Patch patches[] = {
     // Animations that were drawn as fast as the computer could. The picture only
     // depends on the clock, so once for each step of it is enough.
     {0x432E, "host_clock();"},                              // fading
-    {0x484A, "host_clock();"},                              // the title sliding in
+    {0x484A, "host_clock();host_logo(1);"},                 // the title sliding in
+    {0x48E6, "host_logo(0);"},                              // and there it is
     {0x203C, "host_idle();"},                               // pause: until P is let go,
     {0x2050, "host_idle();"},                               // until any key is pressed,
     {0x2125, "host_idle();"},                               // and until all are let go
@@ -39,6 +40,9 @@ const Patch patches[] = {
     {0x4CC0, "host_menu(OTHER_MENU);"},                     // Controls
     {0x4DE8, "host_menu(OTHER_MENU);"},                     // Help
     {0x52C5, "host_menu(OTHER_MENU);"},                     // choosing a road
+    // Wide screens complete the choice of a road.
+    {0x526F, "host_levels(1);"},                            // drawn, about to fade in
+    {0x5361, "host_levels(0);"},                            // faded out
     // What the 3D view needs to know.
     {0x2C35, "host_road(ROAD_READY);"},                     // drawn, about to fade in
     {0x0BE3, "host_road(ROAD_STEP);"},                      // drawing a picture of the road

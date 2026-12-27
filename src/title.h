@@ -3,5 +3,5 @@
 #include "host.h"
 
 // screen: the game's picture, as numbers of colours. Fills out, which is wide x SCREEN_H, and
-// returns 1 if the title is on the screen.
-int title_wide(const u8 *screen, const u32 *colours, int wide, u32 *out);
+// returns 1 if the title is on the screen. logo: while it slides in, otherwise NULL.
+int title_wide(const u8 *screen, const u32 *colours, const Logo *logo, int wide, u32 *out);

@@ -291,6 +291,62 @@ void host_road_info(Road *out) {
     plat_video_unlock();
 }
 
+// The title's logo and the choice of a road, for wide screens.
+static Logo logo;
+static double logo_time;
+static int logo_slides, choosing;
+static u8 levels[SCREEN_W * SCREEN_H], levels_palette[768];
+
+static int local(int at) { return r16(S_ss.base, (u16)(R.bp + at)); }
+
+void host_logo(int sliding) {
+    plat_video_lock();
+    if (sliding && !logo_slides) {
+        int unseen = host_peek(0x9624) & 255, backdrop = host_peek(0xAF4A) & 255;     // colours below these aren't drawn, or show what is behind
+        logo.first_colour = unseen > backdrop ? unseen : backdrop;
+        logo.first = local(-0x20) / SCREEN_W;
+        logo.lines = local(-0x1E);
+        if (logo.lines > SCREEN_H - logo.first) logo.lines = SCREEN_H - logo.first;
+        for (int i = 0; i < logo.lines * SCREEN_W; i++) logo.picture[i / SCREEN_W][i % SCREEN_W] = r8(host_peek(0x4522) * 16, i);
+        logo_time = now();
+    }
+    logo_slides = sliding;
+    plat_video_unlock();
+}
+
+int host_logo_sliding(Logo *out) {
+    plat_video_lock();
+    int on = logo_slides;
+    if (on) {
+        *out = logo;
+        out->way = (float)(1 - (now() - logo_time) * 2);   // 18 steps of the clock
+        if (out->way < 0) out->way = 0;
+    }
+    plat_video_unlock();
+    return on;
+}
+
+void host_levels(int on) {
+    plat_video_lock();
+    if (on) {
+        memcpy(levels, screen, sizeof levels);
+        for (int i = 0; i < 768; i++) levels_palette[i] = r8(DATA_SEG * 16, 0x5182 + i);
+    }
+    choosing = on;
+    plat_video_unlock();
+}
+
+int host_levels_shown(u8 *picture, u8 *palette) {
+    plat_video_lock();
+    int on = choosing;
+    if (on) {
+        memcpy(picture, levels, sizeof levels);
+        memcpy(palette, levels_palette, sizeof levels_palette);
+    }
+    plat_video_unlock();
+    return on;
+}
+
 void host_shown(u8 *out) {
     plat_video_lock();
     memcpy(out, shown, SCREEN_W * SCREEN_H);

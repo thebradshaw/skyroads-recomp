@@ -24,6 +24,8 @@ int host_screen(void);                                // which of them the game 
 void host_menu(int menu);                             // tells that a menu waits for a key
 void host_clock(void);                                // the same, but only if the game's clock stands still
 void host_road(int event);
+void host_logo(int sliding);
+void host_levels(int on);
 u16 host_peek(u16 at);                                // a word of the game's data
 void host_poke(u16 at, u16 value);
 
@@ -56,6 +58,16 @@ int host_road_steps(Step *before, Step *latest, float *light);   // the road's i
 void host_road_info(Road *out);
 void host_colours(u32 *argb);                         // and what those numbers look like now
 void host_shown(u8 *out);                              // the game's screen, as numbers of colours
+
+// What wide screens need of the title and of the choice of a road.
+typedef struct {
+    float way;                              // of its two halves: 1 = just setting out, 0 = there
+    int first_colour, first, lines;                       // where it is on the screen
+    u8 picture[SCREEN_H][SCREEN_W];         // numbers of colours, nothing where they are below first_colour
+} Logo;
+int host_logo_sliding(Logo *out);                      // 0 if it isn't
+int host_levels_shown(u8 *picture, u8 *palette);       // its colours are 0 to 63; returns 0 if no road is being chosen
+
 void host_dashboard(u32 *argb);           // dashboard and messages alone, the rest transparent
 
 // Platform side

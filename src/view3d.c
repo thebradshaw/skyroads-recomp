@@ -296,7 +296,7 @@ static void build_road(void) {
 // the nose at 5 heights and leaning 3 ways. A thread draws them when the game
 // starts, and any that isn't there yet is drawn when it is needed.
 enum { TURNS = 6, NOSES = 2, LEANS = 1, DRAWINGS = 2 * (2 * TURNS + 1) * (2 * NOSES + 1) * (2 * LEANS + 1) };
-static const float TURN = 0.13f, NOSE = 0.15f, LEAN = 0.16f, CHASE_SIZE = 0.847f, CHASE_ABOVE = 0.465f, CLASSIC_ABOVE = 0.24f;
+static const float TURN = 0.13f, NOSE = 0.15f, LEAN = 0.16f, CHASE_SIZE = 0.776f, CHASE_ABOVE = 0.3f, CLASSIC_ABOVE = 0.24f;
 static u32 drawings[DRAWINGS][SPRITE_HIGH * SPRITE_WIDE];
 static SDL_AtomicInt drawn[DRAWINGS];
 
@@ -393,7 +393,7 @@ static void draw_words(void) {                  // "Road Completed" and the like
     screen_quads(v, add_quad(v, 0, -160, 0, 320, SCREEN_HIGH * bottom, 0, 0, 1, bottom));
 }
 
-static void draw_dash(int whole) {               // or only the dial, in the corner
+static void draw_dash(int whole) {               // or only the dial, in the right corner
     static u8 shown[SCREEN_W * SCREEN_H];
     const DashVertex *live;
     host_shown(shown);
@@ -404,7 +404,7 @@ static void draw_dash(int whole) {               // or only the dial, in the cor
     glDisable_(GL_BLEND);
     use(P_DASH);
     glUniform1f_(at("half_width"), wide_half);
-    glUniform1f_(at("aside"), whole ? 0 : SDL_floorf(-wide_half) + 160 + 46 - 162);
+    glUniform1f_(at("aside"), whole ? 0 : SDL_floorf(wide_half) + 160 - 46 - 162);
     glEnableVertexAttribArray_(1);
     for (int moving = 0; moving < 2; moving++) {
         if (moving) send(live, count, sizeof *live);
@@ -420,15 +420,15 @@ static void draw_dash(int whole) {               // or only the dial, in the cor
 }
 
 static void draw_instruments(const Step *s) {
-    float v[6][4], y = SCREEN_HIGH - 14 * TALL, x = -SDL_floorf(wide_half) + 94;
+    float v[6][4], y = SCREEN_HIGH - 14 * TALL, x = SDL_floorf(wide_half) - 94;      // left of the dial
     char text[24];
     use(P_BAR);
     glUniform1f_(at("done"), (float)(s->z - 3) / SDL_max(road.length - 3, 1));
     add_quad(v, 0, -70, 6 * TALL, 140, 4 * TALL, -1, -1, 1, 1);
     screen_quads((const float (*)[4])v, 6);
     SDL_snprintf(text, sizeof text, "GRAVITY %d", road.gravity);
-    words(text, x, y, 0.75f, 0.8f, 0.9f);
-    if (s->jump_help) words("JUMP-O MASTER", x, y - 10 * TALL, 0.5f, 1, 0.6f);
+    words(text, x - 8 * SDL_strlen(text), y, 0.75f, 0.8f, 0.9f);
+    if (s->jump_help) words("JUMP-O MASTER", x - 8 * 13, y - 10 * TALL, 0.5f, 1, 0.6f);
 }
 
 static void look(float *m, float ex, float ey, float ez, float pitch, float high, float aspect) {
@@ -510,6 +510,9 @@ static void draw_blast(int frame, const float *middle, float usual, float scale)
     glEnable_(GL_DEPTH_TEST);
 }
 
+// The chase view's camera: behind the ship, not far above the blocks.
+static const float CHASE_HIGH = 56, CHASE_BACK = 150, CHASE_DOWN = 0.04f;
+
 static void draw_scene(int view, const Step *a, const Step *b, float light) {
     static const int flicker[4] = {0, 1, 2, 1};
     static double last_time;
@@ -534,7 +537,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
 
     float camera[16], map[4], ship_z = away * away * 0.004f;     // after the end it leaves the camera behind
     if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, 62, aspect);
-    else look(camera, s.x * 0.82f, 92 + lift * 0.45f, 158, -0.36f, 56, aspect);
+    else look(camera, s.x * 0.82f, CHASE_HIGH + lift * 0.45f, CHASE_BACK, -CHASE_DOWN, 58, aspect);
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
     float across = wide_half / 160, picture = SEEN_THROUGH * TALL;
     float zoom = classic || cockpit ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
@@ -576,7 +579,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     // Where the middle of the ship is, and how large things are there. The original drew its tail at the place that counts.
     set_common(P_SPRITE, classic, camera, map);
     float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), ship_z - (classic ? 0 : 14 / ROW)};
-    float usual = classic ? 1 : 158 * SDL_cosf(0.36f) + 14 * SDL_cosf(0.36f) + 87 * SDL_sinf(0.36f);
+    float usual = classic ? 1 : (CHASE_BACK + 14) * SDL_cosf(CHASE_DOWN) + (CHASE_HIGH - 5) * SDL_sinf(CHASE_DOWN);
     if (!s.burst && (!cockpit || away > 6)) {
         // It shows the side that the viewer would see from the middle of the road, and turns where it is steered.
         float seen = classic ? -s.x * 0.0033f : -s.x * 0.001f;

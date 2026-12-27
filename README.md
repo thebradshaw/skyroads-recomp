@@ -15,7 +15,7 @@ This is an early version. The original game runs without DOSBox, and roads can b
 | Leave a road | Esc | Start |
 | Pause | P | Back (View) |
 | Leave the game, from the main menu | Esc | Back (View) |
-| Next view: chase, cockpit, classic in 3D, original | F5 | Y |
+| Next view: classic in 3D (the first time you play), original, chase, cockpit | F5 | Y |
 | Wide screen on or off | F6 | |
 | CRT look | F7 | |
 | Pixels in the 3D views: as large as the original's, half as large, smooth | F8 | |

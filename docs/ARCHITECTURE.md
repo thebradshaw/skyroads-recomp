@@ -25,14 +25,16 @@ The original's road doesn't have a true perspective: it shrinks to nothing after
 
 The look stays close to the original: flat colours, without lights, glows or lines between tiles. The shadow and the explosion are the original's own pixels, which `host_road` copies from the running game, so none of them are in this repository. The explosion shows a new picture every three steps.
 
-The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vector shapes at different depths, laid over the original's picture so that every edge falls in the same place. The colours are blended from the player's own copy when a road starts. The dials, displays, lamps and the scanner (which shows the way done) take their colours from the game's screen (`host_shown`), so they always agree with it. The chase view shows its dial alone.
+The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vector shapes at different depths, laid over the original's picture so that every edge falls in the same place. The colours are blended from the player's own copy when a road starts. The dials, displays, lamps and the scanner (which shows the way done) take their colours from the game's screen (`host_shown`), so they always agree with it. The chase view shows its dial alone, on the right.
 
 The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts.
 
 By default the view has the original's 200 lines, without smoothing, and the window enlarges it (`pixels` in settings.ini). The ship and the explosion are then drawn pixel for pixel.
 
-## The title screen
-On a wide screen `src/title.c` completes the title's road and clouds at both sides. It works with the numbers of the picture's colours, so the sides fade together with it.
+## The title screen and the level select
+On a wide screen `src/title.c` completes the title's road and clouds at both sides. It works with the numbers of the picture's colours, so the sides fade together with it. While the logo slides in, `host_logo` hands over its picture, and the two halves set out from the edges of the wide screen, in the original's half second.
+
+`src/levels.c` makes more of the level select's blue stone from patches of its free areas, each cut to fit its neighbours. `host_levels` hands over the picture before it fades in.
 
 ## Useful addresses
 | DS | |
