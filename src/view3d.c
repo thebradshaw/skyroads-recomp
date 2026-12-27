@@ -432,6 +432,11 @@ static void draw_dash(int whole) {               // or only the dial, in the rig
     glDisable_(GL_DEPTH_TEST);
 }
 
+static void legible(const char *text, float x, float y, float r, float g, float b) {     // also in front of snow
+    words(text, x + 1, y + TALL, 0, 0, 0.1f);
+    words(text, x, y, r, g, b);
+}
+
 static void draw_instruments(const Step *s) {
     float v[6][4], y = SCREEN_HIGH - 14 * TALL, x = SDL_floorf(wide_half) - 94;      // left of the dial
     char text[24];
@@ -440,8 +445,8 @@ static void draw_instruments(const Step *s) {
     add_quad(v, 0, -70, 6 * TALL, 140, 4 * TALL, -1, -1, 1, 1);
     screen_quads((const float (*)[4])v, 6);
     SDL_snprintf(text, sizeof text, "GRAVITY %d", road.gravity);
-    words(text, x - 8 * SDL_strlen(text), y, 0.75f, 0.8f, 0.9f);
-    if (s->jump_help) words("JUMP-O MASTER", x - 8 * 13, y - 10 * TALL, 0.5f, 1, 0.6f);
+    legible(text, x - 8 * SDL_strlen(text), y, 0.75f, 0.8f, 0.9f);
+    if (s->jump_help) legible("JUMP-O MASTER", x - 8 * 13, y - 10 * TALL, 0.5f, 1, 0.6f);
 }
 
 static void look(float *m, float ex, float ey, float ez, float pitch, float high, float aspect) {
