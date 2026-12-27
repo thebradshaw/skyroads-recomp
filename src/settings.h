@@ -9,6 +9,8 @@ enum { PIXELS_ORIGINAL, PIXELS_FINE, PIXELS_SMOOTH, PIXELS_COUNT };
 
 enum { SHIP_REDRAWN, SHIP_ORIGINAL, SHIP_COUNT };
 
+enum { HUD_AUTO, HUD_FULL, HUD_DIAL, HUD_NONE, HUD_COUNT };
+
 typedef struct {
     int crt;               // look of an old monitor
     int fullscreen;
@@ -16,11 +18,16 @@ typedef struct {
     int wide;              // the 3D view and the title fill a wide screen
     int pixels;            // of the 3D view: PIXELS_...
     int ship;              // in the 3D view: SHIP_...
-    char game[1024];       // the player's game: a folder or a ZIP
+    int hud;               // the instruments in the 3D view: HUD_...
+    int fps;               // most pictures a second, 0 = as many as the display shows
+    int music, effects;    // volumes, 0 to 100
+    int last;              // the game played last: 0 = SkyRoads, 1 = Xmas Special
+    char game[2][1024];    // the player's copies of the two, each a folder or a ZIP
     int key[A_COUNT][2];   // SDL scancodes, 0 = none
     int pad[A_COUNT][2];   // SDL gamepad buttons (what they do depends on the screen, see platform_sdl.c), 100 = left trigger, 101 = right trigger, -1 = none
 } Settings;
 extern Settings cfg;
 void settings_load(const char *dir);
 void settings_save(void);
+void settings_reset_controls(void);
 int settings_set(const char *line);      // "name=value"; 0 if there is no such setting

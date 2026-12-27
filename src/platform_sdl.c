@@ -7,6 +7,7 @@
 #include "view3d.h"
 #include "title.h"
 #include "levels.h"
+#include "launcher.h"
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -14,8 +15,8 @@ static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_Texture *texture;
 static SDL_AudioStream *audio;
-static SDL_Gamepad *pad;
-static int have_3d;
+SDL_Gamepad *pad;
+static int have_3d, closed;                 // closed: the player closed the window
 
 // ---- Keyboard: SDL scancodes to the set-1 codes a DOS keyboard sends ------
 
@@ -113,6 +114,11 @@ static int is_bound(SDL_Scancode s) {
     return 0;
 }
 
+static int is_bound_button(int b) {
+    for (int i = 0; i < A_COUNT; i++) if (cfg.pad[i][0] == b || cfg.pad[i][1] == b) return 1;
+    return 0;
+}
+
 // Keys without an action still reach the game, such as P for pause. The
 // original's jump key doesn't, or a player who moved it would have two.
 static void other_key(SDL_Scancode s, int down) {
@@ -160,7 +166,14 @@ static void next_ship(void) {
     settings_save();
 }
 
-static void full_screen(int on) {
+static void next_hud(void) {
+    static const char *const names[HUD_COUNT] = {"automatic", "full", "only the dial", "none"};
+    cfg.hud = (cfg.hud + 1) % HUD_COUNT;
+    say("Dashboard in 3D", names[cfg.hud]);
+    settings_save();
+}
+
+void full_screen(int on) {
     cfg.fullscreen = on;
     SDL_SetWindowFullscreen(window, on);
     settings_save();
@@ -173,6 +186,7 @@ static void hot_key(SDL_KeyboardEvent *k) {
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F6) toggle("Wide screen", &cfg.wide);
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F8) next_pixels();
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F9) next_ship();
+    else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F4) next_hud();
 }
 
 // ---- Picture ----------------------------------------------------------------
@@ -285,12 +299,13 @@ static SDL_FRect largest(int ow, int oh, float ratio) {
 
 static SDL_Texture *title;
 
+static int have_levels;                         // how wide the sides are that were made
+
 static int levels_wide(const u8 *shown, const u32 *colours, int w, u32 *px) {
     static u8 picture[SCREEN_W * SCREEN_H], palette[768], stone[SCREEN_W * 2 * SCREEN_H];
-    static int have;
     if (!host_levels_shown(picture, palette)) return 0;
-    if (w != have) levels_sides(picture, palette, w, stone);
-    have = w;
+    if (w != have_levels) levels_sides(picture, palette, w, stone);
+    have_levels = w;
     for (int i = 0; i < w * SCREEN_H; i++) px[i] = colours[stone[i]];
     for (int y = 0; y < SCREEN_H; y++) for (int x = LEVELS_EDGE; x < SCREEN_W - LEVELS_EDGE; x++) px[y * w + (w - SCREEN_W) / 2 + x] = colours[shown[y * SCREEN_W + x]];
     return 1;
@@ -369,7 +384,7 @@ void plat_pump(void) {}
 void plat_video_lock(void) { SDL_LockMutex(video); }
 void plat_video_unlock(void) { SDL_UnlockMutex(video); }
 
-static int gamepad_event(const SDL_Event *e) {
+int gamepad_event(const SDL_Event *e) {
     if (e->type == SDL_EVENT_JOYSTICK_ADDED && !SDL_IsGamepad(e->jdevice.which)) {
         const char *name = SDL_GetJoystickNameForID(e->jdevice.which);
         SDL_snprintf(note, sizeof note, "Can't use this controller: %.30s", name ? name : "unknown");
@@ -394,13 +409,13 @@ static int gamepad_event(const SDL_Event *e) {
 static void events(void) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) if (!gamepad_event(&e)) switch (e.type) {
-        case SDL_EVENT_QUIT: host_quit(0); break;
+        case SDL_EVENT_QUIT: closed = 1; host_quit(0); break;
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
             hot_key(&e.key);
             other_key(e.key.scancode, 1);
             break;
-        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH) next_view(); break;
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH && !is_bound_button(SDL_GAMEPAD_BUTTON_NORTH)) next_view(); break;
         case SDL_EVENT_KEY_UP: other_key(e.key.scancode, 0); break;
         case SDL_EVENT_RENDER_TARGETS_RESET: case SDL_EVENT_RENDER_DEVICE_RESET:
             if (sharp) SDL_DestroyTexture(sharp);
@@ -480,89 +495,67 @@ static int SDLCALL run_game(void *options) {
     return 0;
 }
 
-// Looks for the player's copy of the game: the one named on the command line or
-// in the settings, a folder "game" or any ZIP next to this program or in the
-// current folder. Without one, asks.
-static int try_folder(const char *dir) {
-    char path[1100];
-    if (data_set_source(dir)) return 1;
-    SDL_snprintf(path, sizeof path, "%s/game", dir);
-    if (data_set_source(path)) return 1;
-    int n = 0, found = 0;
-    char **zips = SDL_GlobDirectory(dir, "*.zip", SDL_GLOB_CASEINSENSITIVE, &n);
-    for (int i = 0; i < n && !found; i++) {
-        SDL_snprintf(path, sizeof path, "%s/%s", dir, zips[i]);
-        found = data_set_source(path);
-    }
-    SDL_free(zips);
-    return found;
-}
-
-static int find_game(const char *named) {
-    if (named) return data_set_source(named);
-    if (cfg.game[0] && data_set_source(cfg.game)) return 1;
-    const char *base = SDL_GetBasePath();
-    return try_folder(base ? base : ".") || try_folder(".");
-}
-
-static int ask_for_game(void) {                 // until step 3 brings the launcher
-    SDL_SetWindowTitle(window, "Drop the original SkyRoads here (its ZIP or folder)");
-    for (;;) {
-        SDL_Event e;
-        SDL_SetRenderDrawColor(renderer, 16, 16, 40, 255);
-        SDL_RenderClear(renderer);
-        SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
-        SDL_SetRenderScale(renderer, 2, 2);
-        SDL_RenderDebugText(renderer, 40, 150, "Drop the ZIP or folder of the original");
-        SDL_RenderDebugText(renderer, 40, 166, "SkyRoads or SkyRoads Xmas Special here.");
-        SDL_RenderDebugText(renderer, 40, 190, "It has to be the freeware version.");
-        SDL_SetRenderScale(renderer, 1, 1);
-        SDL_RenderPresent(renderer);
-        if (!SDL_WaitEventTimeout(&e, 200) || gamepad_event(&e)) continue;
-        if (e.type == SDL_EVENT_QUIT) return 0;
-        if (e.type != SDL_EVENT_DROP_FILE) continue;
-        if (data_set_source(e.drop.data)) {
-            SDL_strlcpy(cfg.game, e.drop.data, sizeof cfg.game);
-            settings_save();
-            return 1;
-        }
-        SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_INFORMATION, "SkyRoads", "This is not a version of SkyRoads that this program knows.", window);
-    }
-}
-
-int main(int argc, char **argv) {               // [ZIP or folder of the game] [folder for progress]
-    char *save = argc > 2 ? SDL_strdup(argv[2]) : SDL_GetPrefPath(NULL, "SkyRoadsRecomp");
-    if (!save) fatal("Could not create a folder for your progress: %s", SDL_GetError());
-    SDL_CreateDirectory(save);
-    settings_load(save);
+// Plays one game until the player leaves it or closes the window.
+static void play(const char *save) {
+    static int built;                           // both games are the same program
+    char error[256], *own = NULL;
     Options o = {save};
-    plat_init(&o);
-    if (!find_game(argc > 1 ? argv[1] : NULL) && !ask_for_game()) { plat_shutdown(); return 0; }
-    if (data_is_xmas()) {                       // the two games would overwrite each other's progress
-        char *own;
+    if (data_is_xmas()) {                       // the two would overwrite each other's progress
         if (SDL_asprintf(&own, "%s/xmas", save) < 0 || !SDL_CreateDirectory(own)) fatal("Could not create a folder for your progress: %s", SDL_GetError());
         o.save_dir = own;
     }
+    if (!built && !recomp_build(error, sizeof error)) fatal("%s", error);
+    built = 1;
+    read_actions();                             // what chose the game may still be held down, and isn't meant for it
+    host_reset();
+    title_forget();
+    have_levels = 0;
+    SDL_SetAtomicInt(&game_over, 0);
+    audio_music = cfg.music;
+    audio_effects = cfg.effects;
     SDL_SetWindowTitle(window, data_is_xmas() ? "SkyRoads Xmas Special" : "SkyRoads");
-    start_audio();
-    char error[256];
-    if (!recomp_build(error, sizeof error)) fatal("%s", error);
     SDL_HideCursor();
-    SDL_SetWindowFullscreen(window, cfg.fullscreen);
     SDL_PropertiesID t = SDL_CreateProperties();
     SDL_SetPointerProperty(t, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, (void *)run_game);
     SDL_SetPointerProperty(t, SDL_PROP_THREAD_CREATE_USERDATA_POINTER, &o);
     SDL_SetStringProperty(t, SDL_PROP_THREAD_CREATE_NAME_STRING, "game");
     SDL_SetNumberProperty(t, SDL_PROP_THREAD_CREATE_STACKSIZE_NUMBER, 16 << 20);
     SDL_Thread *game = SDL_CreateThreadWithProperties(t);
+    SDL_DestroyProperties(t);
     if (!game) fatal("Could not start the game: %s", SDL_GetError());
+    // The display sets the pace, unless it is faster than the player wants or doesn't wait.
+    const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+    double wait = 1 / 250.0;
+    if (cfg.fps && !(mode && mode->refresh_rate > 0 && mode->refresh_rate < cfg.fps * 1.05f)) wait = 1.0 / cfg.fps;
     for (double next = 0; !SDL_GetAtomicInt(&game_over);) {
         events();
         draw();
-        next = SDL_max(next + 1 / 250.0, plat_time() - 1 / 250.0);     // for displays without vertical sync
+        next = SDL_max(next + wait, plat_time() - wait);
         plat_wait(next);
     }
     SDL_WaitThread(game, NULL);
+    if (audio) SDL_PauseAudioStreamDevice(audio);
+    SDL_ShowCursor();
+    SDL_free(own);
+}
+
+int main(int argc, char **argv) {               // [ZIP or folder of a game, to go without the launcher] [folder for progress]
+    const char *named = argc > 1 && argv[1][0] ? argv[1] : NULL;
+    char *save = argc > 2 ? SDL_strdup(argv[2]) : SDL_GetPrefPath(NULL, "SkyRoadsRecomp");
+    if (!save) fatal("Could not create a folder for your progress: %s", SDL_GetError());
+    SDL_CreateDirectory(save);
+    settings_load(save);
+    plat_init(&(Options){save});
+    start_audio();
+    SDL_SetWindowFullscreen(window, cfg.fullscreen);
+    if (named) {
+        if (!data_set_source(named)) fatal("The game is not in %s, or it is not the freeware version that this program knows.", named);
+        play(save);
+    } else for (int game; !closed && (game = launcher_run(window, renderer, save, have_3d)) >= 0;) {
+        if (!data_set_source(cfg.game[game])) continue;         // it was moved away meanwhile
+        play(save);
+        SDL_SetWindowTitle(window, "SkyRoads");
+    }
     plat_shutdown();
     return 0;
 }

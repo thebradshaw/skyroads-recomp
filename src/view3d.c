@@ -622,17 +622,19 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     lift += (above - lift) * (1 - SDL_expf(-(float)passed * 7));
 
     int original = cfg.ship == SHIP_ORIGINAL;
+    int hud = cfg.hud ? cfg.hud : view == VIEW_CHASE ? HUD_DIAL : HUD_FULL;
     float camera[16], map[4], high = CHASE_HIGH[original], back = CHASE_BACK[original];
     if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, 62, aspect);
     else look(camera, s.x * 0.82f, SDL_max(high + lift * 0.45f, 51), back, -CHASE_DOWN, 58, aspect);
+    if (view == VIEW_CHASE && hud == HUD_FULL) for (int k = 0; k < 4; k++) camera[k * 4 + 1] += 0.45f * camera[k * 4 + 3];     // up, out from behind the dashboard
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
     float across = wide_half / 160, picture = SEEN_THROUGH * TALL;
-    float zoom = classic || cockpit ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
+    float zoom = (classic || cockpit) && hud == HUD_FULL ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
     map[0] = across / zoom;
     map[1] = -SCREEN_HIGH / picture / zoom;
     map[2] = 0.5f - map[0] / 2 + (classic ? 0 : SDL_clamp(s.x / 161 * (1 - map[0]) * 0.4f, -(1 - map[0]) / 2, (1 - map[0]) / 2));
     map[3] = -map[1];
-    if (classic || cockpit) map[3] = -map[1] + (1 - 1 / zoom) * 0.35f;
+    if ((classic || cockpit) && hud == HUD_FULL) map[3] = -map[1] + (1 - 1 / zoom) * 0.35f;
 
     glViewport_(0, 0, width, height);
     glDisable_(GL_BLEND);
@@ -714,8 +716,8 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glDisable_(GL_DEPTH_TEST);
     glEnable_(GL_BLEND);
     glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    draw_dash(view != VIEW_CHASE);
-    if (view == VIEW_CHASE) draw_instruments(&s);
+    if (hud != HUD_NONE) draw_dash(hud == HUD_FULL);
+    if (hud == HUD_DIAL) draw_instruments(&s);
     if (light < 1) cover_screen(0, 0, 0, 1 - light);     // the game fades by changing its colours
     draw_words();                              // their colours have faded already
     glDisable_(GL_BLEND);

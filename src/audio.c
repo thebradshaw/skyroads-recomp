@@ -15,7 +15,14 @@ static opl3_chip chip;
 static double now = -1;                     // the time of the next output sample
 static struct { u8 *data; int size, hz; double pos; } voice;    // the card plays one sample at a time
 
-void audio_init(void) { OPL3_Reset(&chip, RATE); }
+int audio_music = 100, audio_effects = 100;
+
+void audio_init(void) {
+    while (tail != head) free(queue[tail++ % (sizeof queue / sizeof *queue)].data);
+    free(voice.data);
+    voice.data = NULL;
+    OPL3_Reset(&chip, RATE);
+}
 
 static void add(Event e) {
     plat_audio_lock();
@@ -57,7 +64,7 @@ void audio_mix(s16 *out, int frames) {
             if (voice.pos >= voice.size) { free(voice.data); voice.data = NULL; }
         }
         for (int s = 0; s < 2; s++) {
-            double v = fm[s] * 2 + fx;
+            double v = fm[s] * 2 * audio_music / 100. + fx * audio_effects / 100.;
             out[s] = v > 32767 ? 32767 : v < -32768 ? -32768 : (s16)v;
         }
         now += 1.0 / RATE;

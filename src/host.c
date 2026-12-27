@@ -149,10 +149,11 @@ static void type_key(u8 code) {
     if (!c) typed[typed_head++ % sizeof typed] = code;
 }
 
+static int delivering;
+
 static void deliver_keys(void) {
-    static int busy;
-    if (busy) return;
-    busy = 1;
+    if (delivering) return;
+    delivering = 1;
     while (key_tail != key_head) {
         Key k = keys[key_tail % 64];
         key_tail++;
@@ -161,7 +162,7 @@ static void deliver_keys(void) {
         port60 = k.code | (k.down ? 0 : 0x80);
         interrupt(9);
     }
-    busy = 0;
+    delivering = 0;
 }
 
 static void note_screen(void);
@@ -603,6 +604,29 @@ void host_int(int n) {
 }
 
 // ---- Start-up --------------------------------------------------------------
+
+// The PC as it was switched on. The window's thread calls this while no game runs.
+void host_reset(void) {
+    memset(mem, 0, sizeof mem);
+    memset(&R, 0, sizeof R);
+    memset(screen, 0, sizeof screen);
+    memset(dac, 0, sizeof dac);
+    memset(shown, 0, sizeof shown);
+    memset(shown_dac, 0, sizeof shown_dac);
+    memset(files, 0, sizeof files);
+    memset(&dsp, 0, sizeof dsp);
+    memset(&dma, 0, sizeof dma);
+    memset(&pit, 0, sizeof pit);
+    dsp.hz = 11111;
+    pit.divisor = 0x10000;
+    dac_w = dac_r = graphics = in_tick = delivering = quitting = quit_code = 0;
+    key_head = key_tail = typed_head = typed_tail = 0;
+    port60 = port61 = opl_reg = 0;
+    dirty = 1;
+    at_screen = menu = ON_INTRO;
+    road.id = logo_slides = choosing = 0;
+    cf = of = df = 0;
+}
 
 void host_run(const Options *o) {
     opt = *o;

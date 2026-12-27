@@ -38,6 +38,11 @@ On a wide screen `src/title.c` completes the title's road and clouds at both sid
 
 `src/levels.c` makes more of the level select's blue stone from patches of its free areas, each cut to fit its neighbours. `host_levels` hands over the picture before it fades in.
 
+## The launcher
+`src/launcher.c`, with `src/ui.c` for text and shapes, comes from [Dig It! Recomp](https://github.com/thebradshaw/dig-it-recomp). It runs in the window's thread and returns the game to play. When the player leaves the game, `play` in `src/platform_sdl.c` returns, and the launcher shows again. The next game starts on a PC that `host_reset` has cleared; the translated program is kept, as both games use the same one. The logos and worlds come from the player's files (`src/pictures.c` unpacks the .LZS pictures), and the road behind them is drawn by `src/backdrop.c`.
+
+A ZIP that the player chose, dropped or downloaded is copied to `games` in the save folder. One that lies next to the program is used where it is.
+
 ## Useful addresses
 | DS | |
 |---|---|

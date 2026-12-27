@@ -13,6 +13,7 @@ typedef struct {
 } Options;
 
 // Game side
+void host_reset(void);                                 // before another game after the first
 void host_run(const Options *o);
 void host_key(u8 scancode, int extended, int down);   // set-1 scancodes
 void host_quit(int code);
@@ -86,7 +87,8 @@ void fatal(const char *fmt, ...);
 
 // The sound cards. `when` is on plat_time()'s clock.
 #define RATE 48000
-void audio_init(void);
+extern int audio_music, audio_effects;      // volumes, 0 to 100
+void audio_init(void);                      // silence; no sound may be playing yet
 void audio_opl(double when, u8 reg, u8 value);
 void audio_sample(double when, const u8 *data, int size, int hz);     // 8 bits, unsigned; size 0 for silence
 void audio_mix(s16 *stereo, int frames);    // called with the audio lock held

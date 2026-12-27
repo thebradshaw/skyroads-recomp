@@ -53,7 +53,13 @@ if(NOT HEADLESS_ONLY)
       URL_HASH SHA256=60311d7eb782ba4db8dcf29c01c25e04071973a464a31dd96016dcdbe3ec9427)
     FetchContent_MakeAvailable(SDL3)
   endif()
-  add_executable(skyroads WIN32 src/platform_sdl.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
+  set(FONTS ${CMAKE_SOURCE_DIR}/third_party/fonts)
+  add_custom_command(
+    OUTPUT ${GEN}/fonts.c
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed.py ${GEN}/fonts.c font_body=${FONTS}/Nunito.ttf font_title=${FONTS}/RussoOne.ttf
+    DEPENDS tools/embed.py ${FONTS}/Nunito.ttf ${FONTS}/RussoOne.ttf)
+  add_executable(skyroads WIN32 src/platform_sdl.c src/launcher.c src/backdrop.c src/ui.c src/pictures.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
+  target_include_directories(skyroads PRIVATE third_party/stb)
   if(WIN32)
     target_sources(skyroads PRIVATE res/skyroads.rc)
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")

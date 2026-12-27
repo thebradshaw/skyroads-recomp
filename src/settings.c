@@ -8,21 +8,29 @@
 // SDL scancodes, and gamepad buttons: south or right trigger, start, east, back.
 #define KEYS {{80}, {79}, {82}, {81}, {44}, {40, 88}, {41}, {19}}
 #define BUTTONS {{13, -1}, {14, -1}, {11, -1}, {12, -1}, {0, 101}, {6, -1}, {1, -1}, {4, -1}}
-Settings cfg = {.wide = 1, .view = VIEW_CLASSIC, .key = KEYS, .pad = BUTTONS};
+Settings cfg = {.wide = 1, .view = VIEW_CLASSIC, .music = 100, .effects = 100, .key = KEYS, .pad = BUTTONS};
 
 static const struct { const char *name; size_t at; } numbers[] = {
     {"crt", offsetof(Settings, crt)}, {"fullscreen", offsetof(Settings, fullscreen)},
     {"view", offsetof(Settings, view)}, {"wide", offsetof(Settings, wide)}, {"pixels", offsetof(Settings, pixels)},
-    {"ship", offsetof(Settings, ship)},
+    {"ship", offsetof(Settings, ship)}, {"hud", offsetof(Settings, hud)}, {"fps", offsetof(Settings, fps)},
+    {"music", offsetof(Settings, music)}, {"effects", offsetof(Settings, effects)}, {"last", offsetof(Settings, last)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};
+static const char *const games[2] = {"game", "xmas"};
 static char path[1100];
 
+void settings_reset_controls(void) {
+    static const Settings fresh = {.key = KEYS, .pad = BUTTONS};
+    memcpy(cfg.key, fresh.key, sizeof cfg.key);
+    memcpy(cfg.pad, fresh.pad, sizeof cfg.pad);
+}
+
 int settings_set(const char *line) {
-    if (!strncmp(line, "game=", 5)) {
-        snprintf(cfg.game, sizeof cfg.game, "%s", line + 5);
-        cfg.game[strcspn(cfg.game, "\r\n")] = 0;
+    for (int i = 0; i < 2; i++) if (!strncmp(line, games[i], 4) && line[4] == '=') {
+        snprintf(cfg.game[i], sizeof cfg.game[i], "%s", line + 5);
+        cfg.game[i][strcspn(cfg.game[i], "\r\n")] = 0;
         return 1;
     }
     char name[32], value[64];
@@ -59,7 +67,7 @@ void settings_load(const char *dir) {
 void settings_save(void) {
     FILE *f = fopen(path, "w");
     if (!f) return;
-    if (cfg.game[0]) fprintf(f, "game=%s\n", cfg.game);
+    for (int i = 0; i < 2; i++) if (cfg.game[i][0]) fprintf(f, "%s=%s\n", games[i], cfg.game[i]);
     for (int i = 0; i < NUMBERS; i++) fprintf(f, "%s=%d\n", numbers[i].name, *(int *)((char *)&cfg + numbers[i].at));
     for (int i = 0; i < A_COUNT; i++) fprintf(f, "key_%s=%d,%d\n", actions[i], cfg.key[i][0], cfg.key[i][1]);
     for (int i = 0; i < A_COUNT; i++) fprintf(f, "button_%s=%d,%d\n", actions[i], cfg.pad[i][0], cfg.pad[i][1]);

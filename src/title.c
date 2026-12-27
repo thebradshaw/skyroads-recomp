@@ -70,6 +70,8 @@ static void slide(const Logo *logo, const u32 *colours, int wide, u32 *out) {
     }
 }
 
+void title_forget(void) { have_clean = 0; }
+
 int title_wide(const u8 *screen, const u32 *colours, const Logo *logo, int wide, u32 *out) {
     if (!title_shown(screen, colours)) return 0;
     if (!have_clean) { memcpy(clean, screen, sizeof clean); have_clean = 1; }
