@@ -234,6 +234,7 @@ static Step read_step(void) {
     s.air = host_peek(0xB14C) / 30000.f;
     s.state = host_peek(0x457C);
     s.burst = host_peek(0x4578);
+    s.picture = host_peek(0x0E30);
     s.jump_help = host_peek(0x4568) != 0;
     return s;
 }
@@ -251,8 +252,8 @@ void host_road(int event) {
         for (int i = 0; i < 768; i++) { u8 v = r8(DATA_SEG * 16, COLOURS + i); road.colours[i / 3][i % 3] = v << 2 | v >> 4; }
         for (int i = 0; i < SCREEN_W * SCREEN_H; i++) road.scene[i / SCREEN_W][i % SCREEN_W] = r8(host_peek(0x517E) * 16, i);
         // The ship's pictures are stored column by column, and begin with the explosion.
-        for (int f = 0; f < BLAST_FRAMES; f++) for (int x = 0; x < SHIP_WIDE; x++) for (int y = 0; y < SHIP_HIGH; y++)
-            road.blast[f][y][x] = r8(host_peek(0xAF46) * 16, (u16)(host_peek(0xAF44) + f * 720 + x * SHIP_HIGH + y));
+        for (int f = 0; f < SHIP_PICTURES; f++) for (int x = 0; x < SHIP_WIDE; x++) for (int y = 0; y < SHIP_HIGH; y++)
+            road.ship[f][y][x] = r8(host_peek(0xAF46) * 16, (u16)(host_peek(0xAF44) + f * 720 + x * SHIP_HIGH + y));
         for (int i = 0; i < (int)sizeof road.shadow; i++) (&road.shadow[0][0][0])[i] = r8(DATA_SEG * 16, SHADOW + i);
         for (int x = 0; x < SCREEN_W; x++) {
             int y = 100;

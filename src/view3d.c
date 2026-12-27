@@ -75,7 +75,7 @@ static const char place_code[] =        // where a point is on the screen; z in 
     // tile's size on the screen is 1 at the ship and 0 at the horizon.
     "    if (classic > 0.5) {\n"
     "        float w = 0.7706 / (1.0 / (1.0 + 0.42 * clamp(p.z, -2.0, 7.95)) - 0.2294);\n"
-    "        return vec4(p.x / half_width, w * 0.68 - (70.0 - p.y) / 100.0, w - 1.0, w);\n"
+    "        return vec4(p.x / half_width, w * 0.68 - (70.0 - p.y) / 100.0, w - 0.05, w);\n"      // things stay whole until they are below the dashboard
     "    }\n"
     "    return camera * vec4(p.x, p.y * 1.2, -p.z * 84.0, 1.0);\n"
     "}\n";
@@ -140,7 +140,7 @@ static const char sprite_vertex[] =
     "    float size = usual / c.w;\n"
     "    if (usual == 0.0 || abs(size - 1.0) < 0.15) size = 1.0;\n"            // no resizing while it hardly matters: the pixels stay whole
     "    vec2 p = floor(c.xy / c.w * grid * 0.5 + 0.5) / (grid * 0.5);\n"
-    "    gl_Position = vec4(p + a0.xy * cell * size, clamp(front.z / front.w, -0.99, 0.99), 1.0);\n"
+    "    gl_Position = vec4(p + a0.xy * cell * size, clamp(front.z / front.w, -0.9999, 0.9999), 1.0);\n"
     "    uv = a0.zw;\n"
     "}\n";
 static const char sprite_fragment[] =
@@ -329,7 +329,7 @@ static void send(const void *data, int count, size_t size) {
 
 static GLuint dash_buffer;
 static int dash_count, dash_dial;
-static GLuint ship_texture, sprite_texture, scene_texture, dash_texture, font_texture;
+static GLuint original_texture, ship_texture, sprite_texture, scene_texture, dash_texture, font_texture;
 
 static void upload(GLuint t, int w, int h, const void *rgba, int smooth) {
     glBindTexture_(GL_TEXTURE_2D, t);
@@ -507,6 +507,24 @@ static void draw_ship(int chase, float turn, float nose, float lean, int flame, 
     draw_sprite(ship_texture, -SPRITE_WIDE / 2, SPRITE_HIGH / 2, SPRITE_WIDE / 2, -SPRITE_HIGH / 2, all, middle, nearer, usual, 1);
 }
 
+// The original's own picture of the ship.
+static void draw_original(int picture, const float *middle, float nearer, float usual) {
+    static int have, have_road;
+    if (picture != have || road.id != have_road) {
+        static u32 px[SHIP_HIGH][SHIP_WIDE];
+        for (int y = 0; y < SHIP_HIGH; y++) for (int x = 0; x < SHIP_WIDE; x++) {
+            int i = road.ship[picture][y][x];
+            const u8 *c = road.colours[i];
+            px[y][x] = i ? 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2] : 0;
+        }
+        upload(original_texture, SHIP_WIDE, SHIP_HIGH, px, 0);
+        have = picture;
+        have_road = road.id;
+    }
+    static const float all[4] = {0, 0, 1, 1};
+    draw_sprite(original_texture, -SHIP_WIDE / 2, SHIP_HIGH / 2, SHIP_WIDE - SHIP_WIDE / 2, -SHIP_HIGH / 2, all, middle, nearer, usual, 1);
+}
+
 // The original's own explosion, pixel for pixel, in front of everything: also
 // of the block that was hit.
 static void draw_blast(int frame, const float *middle, float usual, float scale) {
@@ -573,7 +591,8 @@ static void cover_screen(float r, float g, float b, float a) {
 }
 
 // The chase view's camera: behind the ship, not far above the blocks.
-static const float CHASE_HIGH = 56, CHASE_BACK = 150, CHASE_DOWN = 0.04f;
+// The original's pictures of the ship are smaller, so for them it is further away.
+static const float CHASE_HIGH[SHIP_COUNT] = {56, 70}, CHASE_BACK[SHIP_COUNT] = {150, 199}, CHASE_DOWN = 0.04f;
 
 static void draw_scene(int view, const Step *a, const Step *b, float light) {
     static const int flicker[4] = {0, 1, 2, 1};
@@ -596,9 +615,10 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     float above = SDL_max(s.y, -30);
     lift += (above - lift) * (1 - SDL_expf(-(float)passed * 7));
 
-    float camera[16], map[4];
+    int original = cfg.ship == SHIP_ORIGINAL;
+    float camera[16], map[4], high = CHASE_HIGH[original], back = CHASE_BACK[original];
     if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, 62, aspect);
-    else look(camera, s.x * 0.82f, CHASE_HIGH + lift * 0.45f, CHASE_BACK, -CHASE_DOWN, 58, aspect);
+    else look(camera, s.x * 0.82f, SDL_max(high + lift * 0.45f, 51), back, -CHASE_DOWN, 58, aspect);
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
     float across = wide_half / 160, picture = SEEN_THROUGH * TALL;
     float zoom = classic || cockpit ? SDL_max(across, 1) : SDL_max(across * 1.05f, SCREEN_HIGH / picture * 1.02f);
@@ -640,19 +660,26 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     // Where the middle of the ship is, and how large things are there. The original drew its tail at the place that counts.
     set_common(P_SPRITE, classic, camera, map);
     float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), classic ? 0 : -14 / ROW};
-    float usual = classic ? 1 : (CHASE_BACK + 14) * SDL_cosf(CHASE_DOWN) + (CHASE_HIGH - 5) * SDL_sinf(CHASE_DOWN);
+    float usual = classic ? 1 : (back + 14) * SDL_cosf(CHASE_DOWN) + (high - 5) * SDL_sinf(CHASE_DOWN);
     if (!s.burst && !cockpit && !b->finished) {      // after the end the original doesn't show it either
         // It shows the side that the viewer would see from the middle of the road, and turns where it is steered.
         float seen = classic ? -s.x * 0.0033f : -s.x * 0.001f;
         int flame = engines ? flicker[(int)(now * 36) % 4] : -1, row = (int)SDL_floor(s.z + 0.2), column = column_at(s.x), low = s.y > -4 && s.y < 10;
-        int in_pipe = low && is_pipe(row, column), left_pipe = low && !in_pipe && (is_pipe(row - 1, column) || is_pipe(row - 2, column));
+        int in_pipe = low && is_pipe(row, column) && SDL_fabsf(s.x - (column - 3) * COLUMN) < 9, left_pipe = low && !in_pipe && (is_pipe(row - 1, column) || is_pipe(row - 2, column));
         if (in_pipe) {                          // seen only through the opening behind it
             while (is_pipe(row - 1, column)) row--;
             draw_opening(row, column);
             set_common(P_SPRITE, classic, camera, map);
             glDepthFunc_(GL_GREATER);
         } else if (left_pipe) row = is_pipe(row - 1, column) ? row : row - 1;
-        draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, flame, middle, in_pipe ? -1 : 0.25f, usual);
+        if (original) {
+            int picture = b->picture >= BLAST_FRAMES && b->picture < SHIP_PICTURES ? b->picture - BLAST_FRAMES : 3 * 9, place = picture / 9;
+            static const float aside[7] = {-1, -1, -1, 0, 1, 2, 4};         // the original moves it by this
+            if (classic) middle[0] += aside[place];
+            else picture += (3 - place) * 9;    // seen from behind
+            middle[1] = s.y + (classic ? 13 : 10);
+            draw_original(BLAST_FRAMES + picture, middle, in_pipe ? -1 : 0.25f, usual);
+        } else draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, flame, middle, in_pipe ? -1 : 0.25f, usual);
         glDepthFunc_(GL_LESS);
         if (in_pipe || left_pipe) draw_covering(from, SDL_max(row, from));
         set_common(P_SPRITE, classic, camera, map);
@@ -741,6 +768,7 @@ static int set_up(void) {
     glGenTextures_(1, &scene_texture);
     glGenTextures_(1, &sprite_texture);
     glGenTextures_(1, &ship_texture);
+    glGenTextures_(1, &original_texture);
     glGenTextures_(1, &dash_texture);
     glGenTextures_(1, &font_texture);
     static u32 font[64][128];
@@ -798,8 +826,8 @@ SDL_Texture *view3d_draw(int view, int w, int h, float shape, int smooth) {
             static u32 sprites[SHIP_HIGH + SHADOW_LONG][BLAST_FRAMES * SHIP_WIDE];
             for (int f = 0; f < BLAST_FRAMES; f++) for (int x = 0; x < SHIP_WIDE; x++) {
                 for (int y = 0; y < SHIP_HIGH; y++) {
-                    const u8 *c = road.colours[road.blast[f][y][x]];
-                    sprites[y][f * SHIP_WIDE + x] = road.blast[f][y][x] ? 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2] : 0;
+                    const u8 *c = road.colours[road.ship[f][y][x]];
+                    sprites[y][f * SHIP_WIDE + x] = road.ship[f][y][x] ? 0xFF000000 | c[0] << 16 | c[1] << 8 | c[2] : 0;
                 }
                 if (f < SHADOWS) for (int y = 0; y < SHADOW_LONG; y++) sprites[SHIP_HIGH + y][f * SHIP_WIDE + x] = road.shadow[f][y][x] ? 0xFFFFFFFF : 0;
             }

@@ -29,7 +29,7 @@ The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vect
 
 In a pipe the ship shows only through the opening behind it (`draw_opening`), and what stands on the rows behind it is drawn over it again, so it vanishes and comes out as in the original. After the end of a road it isn't drawn, also as in the original. When the cockpit's camera is inside the ground or a block, that thing's colour fills the view (`inside_of`).
 
-The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts.
+The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
 
 By default the view has the original's 200 lines, without smoothing, and the window enlarges it (`pixels` in settings.ini). The ship and the explosion are then drawn pixel for pixel.
 
@@ -53,7 +53,8 @@ On a wide screen `src/title.c` completes the title's road and clouds at both sid
 | 457C, 4578 | what went wrong; steps since the explosion |
 | 41D0 | the road's palette |
 | 065E | the ship's shadow, 5 masks of 29 x 9 for every 5 pixels of height |
-| AF44, AF46 | offset and segment of the ship's pictures: 29 columns of 24 pixels, 2D0 bytes each, 0-13 are the explosion |
+| AF44, AF46 | offset and segment of the ship's pictures: 29 columns of 24 pixels, 2D0 bytes each, 0-13 are the explosion, then 7 places x 3 climbs x 3 flames |
+| 0E30 | the picture shown last |
 | 517E | segment of the backdrop with the dashboard |
 
 | Code | |

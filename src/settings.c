@@ -13,6 +13,7 @@ Settings cfg = {.wide = 1, .view = VIEW_CLASSIC, .key = KEYS, .pad = BUTTONS};
 static const struct { const char *name; size_t at; } numbers[] = {
     {"crt", offsetof(Settings, crt)}, {"fullscreen", offsetof(Settings, fullscreen)},
     {"view", offsetof(Settings, view)}, {"wide", offsetof(Settings, wide)}, {"pixels", offsetof(Settings, pixels)},
+    {"ship", offsetof(Settings, ship)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};

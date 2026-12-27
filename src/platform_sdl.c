@@ -153,6 +153,13 @@ static void next_pixels(void) {
     settings_save();
 }
 
+static void next_ship(void) {
+    static const char *const names[SHIP_COUNT] = {"redrawn from more sides", "the original's pictures"};
+    cfg.ship = (cfg.ship + 1) % SHIP_COUNT;
+    say("Ship in 3D", names[cfg.ship]);
+    settings_save();
+}
+
 static void full_screen(int on) {
     cfg.fullscreen = on;
     SDL_SetWindowFullscreen(window, on);
@@ -165,6 +172,7 @@ static void hot_key(SDL_KeyboardEvent *k) {
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F5) next_view();
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F6) toggle("Wide screen", &cfg.wide);
     else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F8) next_pixels();
+    else if (!is_bound(k->scancode) && k->scancode == SDL_SCANCODE_F9) next_ship();
 }
 
 // ---- Picture ----------------------------------------------------------------

@@ -19,6 +19,7 @@ This is an early version. The original game runs without DOSBox, and roads can b
 | Wide screen on or off | F6 | |
 | CRT look | F7 | |
 | Pixels in the 3D views: as large as the original's, half as large, smooth | F8 | |
+| Ship in the 3D views: redrawn from more sides, or the original's pictures | F9 | |
 | Full screen | F11 or Alt+Enter | |
 
 Progress and `settings.ini` are kept in your user folder. `skyroads GAME SAVE_FOLDER` uses other places.
