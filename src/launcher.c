@@ -291,8 +291,7 @@ static void draw_song(Box b, int n, const char *title) {
 }
 
 // The names under which collectors know the songs, Road 1 to Road 12, aren't in
-// the order of the game's file. They were matched by the songs' lengths. 5 and
-// 8 are equally long, and 6 and 11 nearly, so those follow the order around them.
+// the order of the game's file. All 12 were matched by comparing recordings.
 static const u8 road_songs[ROAD_SONGS] = {4, 5, 6, 7, 8, 9, 10, 11, 0, 3, 1, 2};
 
 static void draw_soundtrack(Box in) {
