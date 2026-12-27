@@ -19,6 +19,7 @@ typedef void (APIENTRY *PFN_Enable)(GLenum);
 typedef void (APIENTRY *PFN_Disable)(GLenum);
 typedef void (APIENTRY *PFN_BlendFunc)(GLenum, GLenum);
 typedef void (APIENTRY *PFN_DepthMask)(GLboolean);
+typedef void (APIENTRY *PFN_ColorMask)(GLboolean, GLboolean, GLboolean, GLboolean);
 typedef void (APIENTRY *PFN_Viewport)(GLint, GLint, GLsizei, GLsizei);
 typedef void (APIENTRY *PFN_GenTextures)(GLsizei, GLuint *);
 typedef void (APIENTRY *PFN_DeleteTextures)(GLsizei, const GLuint *);
@@ -43,7 +44,7 @@ typedef void (APIENTRY *PFN_TexImage2D)(GLenum, GLint, GLint, GLsizei, GLsizei, 
     X(PFNGLDELETERENDERBUFFERSPROC, DeleteRenderbuffers) X(PFNGLBINDRENDERBUFFERPROC, BindRenderbuffer) \
     X(PFNGLRENDERBUFFERSTORAGEMULTISAMPLEPROC, RenderbufferStorageMultisample) X(PFNGLBLITFRAMEBUFFERPROC, BlitFramebuffer) \
     X(PFN_DrawArrays, DrawArrays) X(PFN_Clear, Clear) X(PFN_Enable, Enable) \
-    X(PFN_Disable, Disable) X(PFN_BlendFunc, BlendFunc) X(PFN_DepthMask, DepthMask) X(PFN_DepthFunc, DepthFunc) \
+    X(PFN_Disable, Disable) X(PFN_BlendFunc, BlendFunc) X(PFN_DepthMask, DepthMask) X(PFN_DepthFunc, DepthFunc) X(PFN_ColorMask, ColorMask) \
     X(PFN_Viewport, Viewport) X(PFN_GenTextures, GenTextures) \
     X(PFN_DeleteTextures, DeleteTextures) X(PFN_BindTexture, BindTexture) \
     X(PFN_TexParameteri, TexParameteri) X(PFN_GetIntegerv, GetIntegerv) X(PFN_Flush, Flush) \
@@ -113,9 +114,10 @@ static const char road_vertex[] =
     "attribute vec4 a0; uniform float ship_z; varying vec3 at; varying float code, ahead;\n"
     "void main() { at = a0.xyz; code = a0.w; ahead = a0.z - ship_z; gl_Position = place(vec3(a0.xy, ahead)); }\n";
 static const char road_fragment[] =              // flat colours, like the original
-    "uniform sampler2D sprites; uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog;\n"
+    "uniform sampler2D sprites; uniform vec3 colours[72]; uniform vec3 ship; uniform vec2 fog; uniform float covering;\n"
     "varying vec3 at; varying float code, ahead;\n"
     "void main() {\n"
+    "    if (covering > 0.5 && at.y < 0.01) discard;\n"     // only what stands on the road
     "    float c = floor(code + 0.5), face = floor(c / 100.0), colour = c - face * 100.0;\n"
     "    vec3 light = colours[int(colour)];\n"
     "    if (face < 0.5) {\n"
@@ -142,11 +144,11 @@ static const char sprite_vertex[] =
     "    uv = a0.zw;\n"
     "}\n";
 static const char sprite_fragment[] =
-    "uniform sampler2D picture; uniform float solid; varying vec2 uv;\n"
+    "uniform sampler2D picture; varying vec2 uv;\n"
     "void main() {\n"
     "    vec4 c = texture2D(picture, uv);\n"
     "    if (c.a < 0.5) discard;\n"
-    "    gl_FragColor = vec4(c.rgb, solid);\n"
+    "    gl_FragColor = vec4(c.rgb, 1.0);\n"
     "}\n";
 
 static const char bar_fragment[] =
@@ -163,7 +165,7 @@ static const char dash_vertex[] =               // a0: x and y in the original's
     "    gl_Position = vec4((a0.x + aside - 160.0) / half_width, 1.0 - a0.y / 100.0, -0.5 * a0.z - a0.w * 0.0001, 1.0);\n"
     "    colour = a1;\n"
     "}\n";
-static const char dash_fragment[] = "varying vec4 colour; void main() { gl_FragColor = colour; }\n";
+static const char dash_fragment[] = "varying vec4 colour; uniform float solid; void main() { gl_FragColor = vec4(colour.rgb, colour.a * solid); }\n";
 
 typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SPRITE, P_BAR, P_DASH, PROGRAMS } Program;
 static GLuint programs[PROGRAMS], current;
@@ -272,6 +274,10 @@ static void build_road(void) {
         for (int c = 0; c < ROAD_COLUMNS; c++) {
             int k = kind(row, c), g = ground(row, c), t = road.cells[row][c] >> 4 & 15;
             float high = top_of(row, c);
+            if (g) {                            // its underside is seen when falling
+                float a = (c - 3.5f) * COLUMN, b = a + COLUMN;
+                quad(FRONT + g + 45, (float[4][3]){{a, -8, row}, {b, -8, row}, {b, -8, row + 1}, {a, -8, row + 1}});
+            }
             if (g) box(row, c, -8, 0, g, g + 15, g + 30, g + 45, (int[3]){!ground(row - 1, c), !ground(row, c - 1), !ground(row, c + 1)});
             if (high) {
                 int hollow = k & 1, open = top_of(row - 1, c) < high || !(kind(row - 1, c) & 1);
@@ -340,6 +346,8 @@ static void screen_quads(const float (*v)[4], int count) {
     glDrawArrays_(GL_TRIANGLES, 0, count);
 }
 
+static const float whole_screen[6][4] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
+
 // A rectangle in units of the original's 200 lines (but square), x from the middle, y from the top.
 static float wide_half;             // from the middle to the edge of the screen
 #define SCREEN_HIGH 240.f
@@ -401,22 +409,27 @@ static void draw_dash(int whole) {               // or only the dial, in the rig
     if (!whole) count = dial;
     glClear_(GL_DEPTH_BUFFER_BIT);
     glEnable_(GL_DEPTH_TEST);
-    glDisable_(GL_BLEND);
+    glDepthFunc_(GL_LEQUAL);
     use(P_DASH);
     glUniform1f_(at("half_width"), wide_half);
     glUniform1f_(at("aside"), whole ? 0 : SDL_floorf(wide_half) + 160 - 46 - 162);
     glEnableVertexAttribArray_(1);
-    for (int moving = 0; moving < 2; moving++) {
-        if (moving) send(live, count, sizeof *live);
-        else glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
-        glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, sizeof *live, NULL);
-        glVertexAttribPointer_(1, 4, GL_FLOAT, GL_FALSE, sizeof *live, (void *)offsetof(DashVertex, colour));
-        int from = moving || whole ? 0 : dash_dial;
-        glDrawArrays_(GL_TRIANGLES, from, moving ? count : dash_count - from);
+    // Alone on the road the dial is see-through, its readings less so. First find what is in front, so that only that shows.
+    for (int pass = whole; pass < 2; pass++) {
+        glColorMask_(pass, pass, pass, pass);
+        for (int moving = 0; moving < 2; moving++) {
+            if (moving) send(live, count, sizeof *live);
+            else glBindBuffer_(GL_ARRAY_BUFFER, dash_buffer);
+            glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, sizeof *live, NULL);
+            glVertexAttribPointer_(1, 4, GL_FLOAT, GL_FALSE, sizeof *live, (void *)offsetof(DashVertex, colour));
+            glUniform1f_(at("solid"), whole ? 1 : moving ? 0.75f : 0.4f);
+            int from = moving || whole ? 0 : dash_dial;
+            glDrawArrays_(GL_TRIANGLES, from, moving ? count : dash_count - from);
+        }
     }
+    glDepthFunc_(GL_LESS);
     glDisableVertexAttribArray_(1);
     glDisable_(GL_DEPTH_TEST);
-    glEnable_(GL_BLEND);
 }
 
 static void draw_instruments(const Step *s) {
@@ -456,7 +469,7 @@ static void set_common(Program p, int classic, const float *camera, const float 
     glUniform2f_(at("screen_size"), width, height);
 }
 
-static void draw_sprite(GLuint picture, float left, float top, float right, float bottom, const float *uv, const float *middle, float nearer, float usual, float scale, int hidden) {
+static void draw_sprite(GLuint picture, float left, float top, float right, float bottom, const float *uv, const float *middle, float nearer, float usual, float scale) {
     const float v[6][4] = {{left, bottom, uv[0], uv[3]}, {right, bottom, uv[2], uv[3]}, {right, top, uv[2], uv[1]}, {right, top, uv[2], uv[1]}, {left, top, uv[0], uv[1]}, {left, bottom, uv[0], uv[3]}};
     use(P_SPRITE);
     glBindTexture_(GL_TEXTURE_2D, picture);
@@ -467,22 +480,10 @@ static void draw_sprite(GLuint picture, float left, float top, float right, floa
     glUniform1f_(at("usual"), usual);
     send(v, 6, sizeof *v);
     glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
-    if (hidden) {                               // a tunnel in front of it: let it shine through
-        glUniform1f_(at("solid"), 0.3f);
-        glEnable_(GL_BLEND);
-        glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        glDepthMask_(GL_FALSE);
-        glDepthFunc_(GL_GREATER);
-        glDrawArrays_(GL_TRIANGLES, 0, 6);
-        glDepthFunc_(GL_LESS);
-        glDepthMask_(GL_TRUE);
-        glDisable_(GL_BLEND);
-    }
-    glUniform1f_(at("solid"), 1);
     glDrawArrays_(GL_TRIANGLES, 0, 6);
 }
 
-static void draw_ship(int chase, float turn, float nose, float lean, int flame, const float *middle, float usual, int hidden) {
+static void draw_ship(int chase, float turn, float nose, float lean, int flame, const float *middle, float nearer, float usual) {
     static u32 made[SPRITE_HIGH * SPRITE_WIDE], shown[SPRITE_HIGH * SPRITE_WIDE];
     static int have = -1, have_flame;
     int i = ((chase * (2 * TURNS + 1) + step_of(turn, TURN, TURNS) + TURNS) * (2 * NOSES + 1) + step_of(nose, NOSE, NOSES) + NOSES) * (2 * LEANS + 1) + step_of(lean, LEAN, LEANS) + LEANS;
@@ -498,7 +499,7 @@ static void draw_ship(int chase, float turn, float nose, float lean, int flame, 
         have_flame = flame;
     }
     static const float all[4] = {0, 0, 1, 1};
-    draw_sprite(ship_texture, -SPRITE_WIDE / 2, SPRITE_HIGH / 2, SPRITE_WIDE / 2, -SPRITE_HIGH / 2, all, middle, 0.25f, usual, 1, hidden);
+    draw_sprite(ship_texture, -SPRITE_WIDE / 2, SPRITE_HIGH / 2, SPRITE_WIDE / 2, -SPRITE_HIGH / 2, all, middle, nearer, usual, 1);
 }
 
 // The original's own explosion, pixel for pixel, in front of everything: also
@@ -506,8 +507,64 @@ static void draw_ship(int chase, float turn, float nose, float lean, int flame, 
 static void draw_blast(int frame, const float *middle, float usual, float scale) {
     const float uv[4] = {frame / (float)BLAST_FRAMES, 0, (frame + 1) / (float)BLAST_FRAMES, SHIP_HIGH / (float)(SHIP_HIGH + SHADOW_LONG)};
     glDisable_(GL_DEPTH_TEST);
-    draw_sprite(sprite_texture, -SHIP_WIDE / 2, SHIP_HIGH / 2, SHIP_WIDE - SHIP_WIDE / 2, -SHIP_HIGH / 2, uv, middle, 0, usual, scale, 0);
+    draw_sprite(sprite_texture, -SHIP_WIDE / 2, SHIP_HIGH / 2, SHIP_WIDE - SHIP_WIDE / 2, -SHIP_HIGH / 2, uv, middle, 0, usual, scale);
     glEnable_(GL_DEPTH_TEST);
+}
+
+static int is_pipe(int row, int column) { return kind(row, column) & 1; }
+static int column_at(float x) { return (int)SDL_floorf(x / COLUMN + 3.5f); }
+
+// The colour of the ground, block or pipe that a point is inside of, or -1.
+static int inside_of(float x, float y, float z) {
+    int row = (int)SDL_floorf(z), column = column_at(x), k = kind(row, column), g = ground(row, column);
+    if (g && y > -10 && y < 2) return g + 15;
+    float from_middle = SDL_sqrtf(SDL_powf(x - (column - 3) * COLUMN, 2) + y * TALL * y * TALL);
+    if (!k || y < 0 || ((k & 1) && from_middle < 20)) return -1;
+    if (k == 1) return from_middle < 23 ? 65 : -1;
+    return y < top_of(row, column) + 2 ? 62 : -1;
+}
+
+// What stands on the road in these rows, over everything else.
+static void draw_covering(int from, int to) {
+    use(P_ROAD);
+    glUniform1f_(at("covering"), 1);
+    glBindTexture_(GL_TEXTURE_2D, scene_texture);
+    glClear_(GL_DEPTH_BUFFER_BIT);
+    glBindBuffer_(GL_ARRAY_BUFFER, road_buffer);
+    glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
+    if (to > from) glDrawArrays_(GL_TRIANGLES, first_vertex[from], first_vertex[to] - first_vertex[from]);
+}
+
+// Lets the ship be drawn only where the pipe's opening is on the screen.
+static void draw_opening(int row, int column) {
+    float v[3 * (ARC + 2)][4], middle = (column - 3) * COLUMN;
+    int n = 0;
+    #define POINT(px, py) do { v[n][0] = px; v[n][1] = py; v[n][2] = row; v[n++][3] = TOP; } while (0)
+    for (int i = 0; i < ARC; i++) {
+        float x, y, p, q;
+        arc(20, middle, i, &x, &y);
+        arc(20, middle, i + 1, &p, &q);
+        POINT(middle, 0); POINT(x, y); POINT(p, q);
+    }
+    POINT(middle - 20, 0); POINT(middle + 20, 0); POINT(middle + 20, -6);        // the ship's lowest pixels hang over the edge
+    POINT(middle - 20, 0); POINT(middle + 20, -6); POINT(middle - 20, -6);
+    #undef POINT
+    use(P_ROAD);
+    glClear_(GL_DEPTH_BUFFER_BIT);
+    glColorMask_(0, 0, 0, 0);
+    screen_quads((const float (*)[4])v, n);
+    glColorMask_(1, 1, 1, 1);
+}
+
+static void cover_screen(float r, float g, float b, float a) {
+    float v[6][4];
+    use(P_PICTURE);
+    glBindTexture_(GL_TEXTURE_2D, font_texture);    // its letter 0 is a plain area
+    glUniform2f_(at("picture_size"), 128, 64);
+    glUniform2f_(at("pixel"), 1, 1);
+    glUniform4f_(at("tint"), r, g, b, a);
+    for (int i = 0; i < 6; i++) { v[i][0] = whole_screen[i][0]; v[i][1] = whole_screen[i][1]; v[i][2] = 0.5f / 128 + 1e-4f * v[i][0]; v[i][3] = 0.5f / 64; }
+    screen_quads((const float (*)[4])v, 6);
 }
 
 // The chase view's camera: behind the ship, not far above the blocks.
@@ -526,7 +583,6 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     s.y = mix(a->y, b->y, t);
     s.speed = mix(a->speed, b->speed, t);
     int classic = view == VIEW_CLASSIC, cockpit = view == VIEW_COCKPIT;
-    float away = b->finished ? b->finished - 1 + t : 0;
     int engines = !s.burst && s.state != SHIP_NO_FUEL && s.state != SHIP_NO_AIR;
 
     float follow = 1 - SDL_expf(-(float)passed * 12);
@@ -535,7 +591,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     float above = SDL_max(s.y, -30);
     lift += (above - lift) * (1 - SDL_expf(-(float)passed * 7));
 
-    float camera[16], map[4], ship_z = away * away * 0.004f;     // after the end it leaves the camera behind
+    float camera[16], map[4];
     if (cockpit) look(camera, s.x, (s.y + 13) * TALL, 6, -0.17f, 62, aspect);
     else look(camera, s.x * 0.82f, CHASE_HIGH + lift * 0.45f, CHASE_BACK, -CHASE_DOWN, 58, aspect);
     // The picture covers the screen; the original's 4:3 part stays where it was in the classic view.
@@ -554,9 +610,8 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glEnableVertexAttribArray_(0);
     glActiveTexture_(GL_TEXTURE0);
     glBindTexture_(GL_TEXTURE_2D, scene_texture);
-    static const float all[6][4] = {{-1, -1}, {1, -1}, {1, 1}, {1, 1}, {-1, 1}, {-1, -1}};
     set_common(P_SPACE, classic, camera, map);
-    screen_quads(all, 6);
+    screen_quads(whole_screen, 6);
 
     glEnable_(GL_DEPTH_TEST);
     set_common(P_ROAD, classic, camera, map);
@@ -564,13 +619,14 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     for (int i = 0; i < 72; i++) for (int k = 0; k < 3; k++) colours[i][k] = road.colours[i][k] / 255.f;
     glUniform3fv_(at("colours"), 72, colours[0]);
     glUniform1f_(at("ship_z"), (float)s.z);
-    if (s.burst || s.y < -8) glUniform3f_(at("ship"), 0, -1e4f, 0);
-    else glUniform3f_(at("ship"), s.x, s.y, ship_z + (classic ? 0.15f : -0.17f));
+    if (s.burst || b->finished || s.y < -8) glUniform3f_(at("ship"), 0, -1e4f, 0);
+    else glUniform3f_(at("ship"), s.x, s.y, classic ? 0.15f : -0.17f);
     glUniform2f_(at("fog"), classic ? 6.6f : ROAD_AHEAD * 0.55f, classic ? 7.9f : ROAD_AHEAD - 1);
     glActiveTexture_(GL_TEXTURE0 + 1);
     glBindTexture_(GL_TEXTURE_2D, sprite_texture);
     glActiveTexture_(GL_TEXTURE0);
     glUniform1i_(at("sprites"), 1);
+    glUniform1f_(at("covering"), 0);
     int from = SDL_clamp((int)s.z - 2, 0, ROAD_ROWS), to = SDL_clamp((int)s.z + (classic ? 8 : ROAD_AHEAD), from, ROAD_ROWS);
     glBindBuffer_(GL_ARRAY_BUFFER, road_buffer);
     glVertexAttribPointer_(0, 4, GL_FLOAT, GL_FALSE, 0, NULL);
@@ -578,16 +634,35 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
 
     // Where the middle of the ship is, and how large things are there. The original drew its tail at the place that counts.
     set_common(P_SPRITE, classic, camera, map);
-    float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), ship_z - (classic ? 0 : 14 / ROW)};
+    float middle[3] = {s.x, s.y + (classic ? 7.5f : 4.2f), classic ? 0 : -14 / ROW};
     float usual = classic ? 1 : (CHASE_BACK + 14) * SDL_cosf(CHASE_DOWN) + (CHASE_HIGH - 5) * SDL_sinf(CHASE_DOWN);
-    if (!s.burst && (!cockpit || away > 6)) {
+    if (!s.burst && !cockpit && !b->finished) {      // after the end the original doesn't show it either
         // It shows the side that the viewer would see from the middle of the road, and turns where it is steered.
         float seen = classic ? -s.x * 0.0033f : -s.x * 0.001f;
-        draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, engines ? flicker[(int)(now * 36) % 4] : -1, middle, usual, view == VIEW_CHASE && s.y > -1);
+        int flame = engines ? flicker[(int)(now * 36) % 4] : -1, row = (int)SDL_floor(s.z + 0.2), column = column_at(s.x), low = s.y > -4 && s.y < 10;
+        int in_pipe = low && is_pipe(row, column), left_pipe = low && !in_pipe && (is_pipe(row - 1, column) || is_pipe(row - 2, column));
+        if (in_pipe) {                          // seen only through the opening behind it
+            while (is_pipe(row - 1, column)) row--;
+            draw_opening(row, column);
+            set_common(P_SPRITE, classic, camera, map);
+            glDepthFunc_(GL_GREATER);
+        } else if (left_pipe) row = is_pipe(row - 1, column) ? row : row - 1;
+        draw_ship(!classic, seen + bank * 0.95f, nose, bank * 0.55f, flame, middle, in_pipe ? -1 : 0.25f, usual);
+        glDepthFunc_(GL_LESS);
+        if (in_pipe || left_pipe) draw_covering(from, SDL_max(row, from));
+        set_common(P_SPRITE, classic, camera, map);
+    }
+    if (cockpit) {                              // passing through something fills the view with its colour
+        int colour = -1;
+        for (int i = 0; i < 6 && colour < 0; i++) colour = inside_of(s.x + (i % 3 - 1) * 2.2f, s.y + 13, (float)s.z + (i / 3 * 3 - 6) / ROW);
+        glDisable_(GL_DEPTH_TEST);
+        if (colour >= 0) cover_screen(colours[colour][0], colours[colour][1], colours[colour][2], 1);
+        glEnable_(GL_DEPTH_TEST);
+        set_common(P_SPRITE, classic, camera, map);
     }
     int frame = b->burst / BLAST_STEPS;
     if (b->burst && frame < BLAST_FRAMES) {
-        float at_blast[3] = {s.x, s.y + 13, ship_z + (cockpit ? 0.4f : classic ? 0 : -14 / ROW)};
+        float at_blast[3] = {s.x, s.y + 13, cockpit ? 0.4f : classic ? 0 : -14 / ROW};
         draw_blast(frame, at_blast, cockpit ? 0 : usual, cockpit ? 4 : 1);
     }
 
@@ -596,16 +671,7 @@ static void draw_scene(int view, const Step *a, const Step *b, float light) {
     glBlendFunc_(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     draw_dash(view != VIEW_CHASE);
     if (view == VIEW_CHASE) draw_instruments(&s);
-    if (light < 1) {                // the game fades by changing its colours
-        use(P_PICTURE);
-        glBindTexture_(GL_TEXTURE_2D, font_texture);
-        glUniform2f_(at("picture_size"), 128, 64);
-        glUniform2f_(at("pixel"), 1, 1);
-        glUniform4f_(at("tint"), 0, 0, 0, 1 - light);
-        float v[6][4];
-        for (int i = 0; i < 6; i++) { v[i][0] = all[i][0]; v[i][1] = all[i][1]; v[i][2] = 0.5f / 128 + 1e-4f * all[i][0]; v[i][3] = 0.5f / 64; }
-        screen_quads((const float (*)[4])v, 6);
-    }
+    if (light < 1) cover_screen(0, 0, 0, 1 - light);     // the game fades by changing its colours
     draw_words();                              // their colours have faded already
     glDisable_(GL_BLEND);
     glDisableVertexAttribArray_(0);
