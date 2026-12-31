@@ -1,10 +1,46 @@
-# SkyRoads Recomp
+<h1 align="center">SkyRoads Recomp</h1>
 
-A native port of **SkyRoads** (1993) and **SkyRoads Xmas Special** by Bluemoon Interactive, for Windows and Linux. The original program is translated from your own copy each time you play.
+<p align="center">The 1993 DOS classic SkyRoads and its Xmas Special, running natively on Windows and Linux, with optional widescreen 3D views, gamepad support and a launcher.<br>Made by Vibe Slop Studios.</p>
 
-The original game runs without DOSBox, and roads can be shown in a new widescreen 3D view that is as smooth as your display, with the original's exact handling.
+<p align="center">
+  <a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest/download/skyroads-recomp-windows-x64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20(x64)-b0148f?style=for-the-badge&logo=windows&logoColor=white" height="44"></a>
+  &nbsp;
+  <a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest/download/skyroads-recomp-linux-x64.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20(x64)-555555?style=for-the-badge&logo=linux&logoColor=white" height="44"></a>
+</p>
+<p align="center"><a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/thebradshaw/skyroads-recomp?label=latest%20release&style=flat-square"></a></p>
 
-**To play:** start the program. Its launcher finds the ZIPs of the original freeware games next to it or in your Downloads folder. "Get the games" opens [the makers' page](http://www.bluemoon.ee/history/skyroads/) and adds the games once you have downloaded them there. You can also drop a ZIP or folder on the window. The launcher has all settings, and lets you change keys and buttons. On its Soundtrack page you can listen to the original's music and choose which of the 12 road tracks may play. None of the game's files or code is in this repository.
+<p align="center"><img alt="The classic view in widescreen 3D" src="docs/screenshots/classic-3d.png" width="820"></p>
+
+**To play:** download, unpack, and start `SkyRoads.exe` (on Linux, `skyroads`). The launcher finds the ZIPs of the original freeware games next to it or in your Downloads folder.
+
+**You need the original games.** They are not in this repository or its downloads. "Get the games" in the launcher opens [the makers' page](http://www.bluemoon.ee/history/skyroads/) and adds the games once you have downloaded them there. You can also drop a ZIP or folder on the window. Only the freeware versions work; the registered 1.0 isn't supported.
+
+A fan project, not affiliated with or endorsed by Bluemoon Interactive.
+
+| | |
+|---|---|
+| ![The chase view](docs/screenshots/chase.png) | ![The cockpit view](docs/screenshots/cockpit.png) |
+| Chase view | Cockpit view |
+| ![The original picture](docs/screenshots/original.png) | ![The CRT look](docs/screenshots/crt.png) |
+| The original picture | CRT look |
+| ![Xmas Special in the chase view](docs/screenshots/xmas-chase.png) | ![Xmas Special in the classic view](docs/screenshots/xmas-classic.png) |
+| Xmas Special, chase view | Xmas Special, classic view |
+| ![The launcher's settings](docs/screenshots/launcher.png) | ![The launcher's soundtrack page](docs/screenshots/soundtrack.png) |
+| The launcher | The soundtrack page |
+
+<p align="center"><a href="https://buymeacoffee.com/chrisbradshaw"><img alt="Buy me a coffee" src="docs/coffee.svg" width="400"></a></p>
+
+## What it does
+
+- **Runs the real game, without DOSBox.** The original program is translated from your own copy each time you play, so the handling is the original's: its physics still take 36 steps a second.
+- **Four views.** Classic redone in 3D, chase, cockpit, or the untouched original picture. The 3D views are drawn at your display's refresh rate.
+- **Widescreen.** The roads, the title screen and the level select fill the whole width. The Controls and Help screens keep black bars at the sides.
+- **Your choice of look.** The original's ship or one redrawn from more sides, large, small or no pixels, four dashboard layouts and a CRT look.
+- **Keyboard and gamepad.** Every key and button can be changed.
+- **The soundtrack.** Listen to the original music and choose which of the 12 road tracks may play.
+- **A launcher** for both games, with all the settings in one place.
+
+## Playing
 
 | Action | Keyboard | Gamepad (Xbox names) |
 |---|---|---|
@@ -40,7 +76,7 @@ After a change, `python3 tools/check.py build/skyroads-headless GAME` plays the 
 
 ## Credits and license
 
-SkyRoads is copyrighted by Bluemoon Interactive. This is an unofficial fan project, not affiliated with or endorsed by them. The port's own code is under the [GNU General Public License, version 3](LICENSE); that doesn't cover the original game.
+SkyRoads is copyrighted by Bluemoon Interactive. This is an unofficial fan project, not affiliated with or endorsed by them. The port's own code is under the [GNU General Public License, version 3](LICENSE); that doesn't cover the original game, or the pictures in `docs/screenshots`, which show its artwork and stay the property of its owners. They are included only to show what the port does.
 
 - [SDL3](https://libsdl.org), zlib license
 - [TinyCC](https://github.com/TinyCC/tinycc), LGPL 2.1, compiles the game in memory
