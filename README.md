@@ -2,7 +2,7 @@
 
 A native port of **SkyRoads** (1993) and **SkyRoads Xmas Special** by Bluemoon Interactive, for Windows and Linux. The original program is translated from your own copy each time you play.
 
-This is an early version. The original game runs without DOSBox, and roads can be shown in a new widescreen 3D view that is as smooth as your display, with the original's exact handling. A new soundtrack and other extras come next.
+The original game runs without DOSBox, and roads can be shown in a new widescreen 3D view that is as smooth as your display, with the original's exact handling.
 
 **To play:** start the program. Its launcher finds the ZIPs of the original freeware games next to it or in your Downloads folder. "Get the games" opens [the makers' page](http://www.bluemoon.ee/history/skyroads/) and adds the games once you have downloaded them there. You can also drop a ZIP or folder on the window. The launcher has all settings, and lets you change keys and buttons. On its Soundtrack page you can listen to the original's music and choose which of the 12 road tracks may play. None of the game's files or code is in this repository.
 

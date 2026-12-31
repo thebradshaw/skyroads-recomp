@@ -2,8 +2,8 @@
 1 24 "skyroads.manifest"          // file names with any letters
 1 ICON "skyroads.ico"
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
 FILETYPE VFT_APP
 BEGIN
   BLOCK "StringFileInfo"
@@ -12,9 +12,9 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Vibe Slop Studios"
       VALUE "FileDescription", "SkyRoads Recomp"
-      VALUE "FileVersion", "0.1"
+      VALUE "FileVersion", "1.0"
       VALUE "ProductName", "SkyRoads Recomp"
-      VALUE "ProductVersion", "0.1"
+      VALUE "ProductVersion", "1.0"
     END
   END
   BLOCK "VarFileInfo"
