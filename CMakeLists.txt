@@ -56,12 +56,13 @@ if(NOT HEADLESS_ONLY)
   set(FONTS ${CMAKE_SOURCE_DIR}/third_party/fonts)
   add_custom_command(
     OUTPUT ${GEN}/fonts.c
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed.py ${GEN}/fonts.c font_body=${FONTS}/Nunito.ttf font_title=${FONTS}/RussoOne.ttf
-    DEPENDS tools/embed.py ${FONTS}/Nunito.ttf ${FONTS}/RussoOne.ttf)
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed.py ${GEN}/fonts.c font_body=${FONTS}/Nunito.ttf font_title=${FONTS}/RussoOne.ttf icon_png=${CMAKE_SOURCE_DIR}/res/icon.png
+    DEPENDS tools/embed.py ${FONTS}/Nunito.ttf ${FONTS}/RussoOne.ttf res/icon.png)
   add_executable(skyroads WIN32 src/platform_sdl.c src/launcher.c src/backdrop.c src/ui.c src/pictures.c src/music.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
   target_include_directories(skyroads PRIVATE third_party/stb)
   if(WIN32)
     target_sources(skyroads PRIVATE res/skyroads.rc)
+    set_source_files_properties(res/skyroads.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/skyroads.ico;${CMAKE_SOURCE_DIR}/res/skyroads.manifest")
   elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_sources(skyroads PRIVATE src/oldlibc.c)
     set_source_files_properties(src/oldlibc.c PROPERTIES COMPILE_OPTIONS "-fno-builtin")

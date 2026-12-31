@@ -443,6 +443,17 @@ static void SDLCALL feed(void *user, SDL_AudioStream *s, int need, int total) {
     }
 }
 
+#ifndef _WIN32                                  // on Windows the program file has the icon in all sizes
+extern const unsigned char icon_png[];
+extern const unsigned icon_png_size;
+
+static void set_icon(void) {
+    SDL_Surface *s = SDL_LoadPNG_IO(SDL_IOFromConstMem(icon_png, icon_png_size), true);
+    if (s) SDL_SetWindowIcon(window, s);
+    SDL_DestroySurface(s);
+}
+#endif
+
 void plat_init(const Options *o) {
     (void)o;
     if (!SDL_Init(SDL_INIT_VIDEO)) fatal("Could not start the display: %s", SDL_GetError());
@@ -454,6 +465,9 @@ void plat_init(const Options *o) {
         if (!SDL_CreateWindowAndRenderer("SkyRoads", 960, 720, f, &window, &renderer))
             fatal("Could not open a window: %s", SDL_GetError());
     }
+#ifndef _WIN32
+    set_icon();
+#endif
     have_3d = view3d_init(window, renderer);
     SDL_SetRenderVSync(renderer, 1);
     texture = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, SCREEN_W, SCREEN_H);

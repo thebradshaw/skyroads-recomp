@@ -41,6 +41,8 @@ On a wide screen `src/title.c` completes the title's road and clouds at both sid
 ## The launcher
 `src/launcher.c`, with `src/ui.c` for text and shapes, comes from [Dig It! Recomp](https://github.com/thebradshaw/dig-it-recomp). It runs in the window's thread and returns the game to play. When the player leaves the game, `play` in `src/platform_sdl.c` returns, and the launcher shows again. The next game starts on a PC that `host_reset` has cleared; the translated program is kept, as both games use the same one. The logos and worlds come from the player's files (`src/pictures.c` unpacks the .LZS pictures), and the road behind them is drawn by `src/backdrop.c`.
 
+The icon is drawn in `res/icon.svg`, and more simply in `res/icon-small.svg` for 48 pixels and less. `res/skyroads.ico` holds both in eight sizes for the Windows program; `res/icon.png` (256 pixels) is the window's icon elsewhere. After changing a drawing, make those two files again.
+
 A ZIP that the player chose, dropped or downloaded is copied to `games` in the save folder. One that lies next to the program is used where it is.
 
 ## Music
