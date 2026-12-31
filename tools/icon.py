@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-GREY, RED, BROWN = (142, 142, 162), (222, 48, 88), (128, 108, 88)
+PURPLE, BLUE = (176, 4, 170), (74, 146, 232)
 
 
 def ship(width, above):
@@ -78,34 +78,25 @@ def scene(n):
     small = n < 48
     eye, far, focus = 2.15, 0.40, 0.98             # height of the eye, where the roads meet, zoom
 
-    def at(x, y, z):
-        return (n * (0.5 + focus * x / z), n * (far + focus * (eye - y) / z))
+    def at(x, z):
+        return (n * (0.5 + focus * x / z), n * (far + focus * eye / z))
 
-    def face(colour, light, *points):
-        draw.polygon([(round(x - 0.5), round(y - 0.5)) for x, y in (at(*p) for p in points)], tuple(min(255, int(c * light)) for c in colour))
-
-    def box(colour, x0, x1, y0, y1, z0, z1):
-        z0 = max(z0, 0.9)
-        if x0 > 0: face(colour, 0.62, (x0, y0, z0), (x0, y1, z0), (x0, y1, z1), (x0, y0, z1))
-        if x1 < 0: face(colour, 0.62, (x1, y0, z0), (x1, y1, z0), (x1, y1, z1), (x1, y0, z1))
-        face(colour, 1.0 if y1 <= 0 else 1.14, (x0, y1, z0), (x1, y1, z0), (x1, y1, z1), (x0, y1, z1))
-        face(colour, 0.78, (x0, y0, z0), (x1, y0, z0), (x1, y1, z0), (x0, y1, z0))
-
-    middle = 0.62 if not small else 0.75
-    for z in range(40, 0, -1):                      # far to near
-        for s in (-1, 1):
-            side = sorted((s * 1.35, s * 2.05))
-            if not small or z < 9: box(GREY, *side, -0.22, 0, z, z + 1.02)
-            if z % 5 == 3: box(BROWN, *sorted((s * middle, s * 1.35)), -0.22, 0, z, z + 1)
-            if z % 5 == 3: box(RED, *side, 0, 0.75, z, z + 1)
-        box(GREY, -middle, middle, -0.22, 0, z, z + 1.02)
+    edge = 2.1 if not small else 1.8                # half the road; three squares lie side by side
+    step = 1.7
+    for i in range(60, -1, -1):                     # far to near
+        z = 0.6 + step * i
+        dark = max(0.45, 1.06 - 0.045 * z)          # as on the title, the road fades far away
+        for k in range(3):
+            x, wide = -edge + k * edge * 2 / 3, edge * 2 / 3
+            corners = at(x, z), at(x + wide, z), at(x + wide, z + step), at(x, z + step)
+            draw.polygon([(round(a - 0.5), round(b - 0.5)) for a, b in corners], tuple(int(c * dark) for c in (PURPLE, BLUE)[(i + k) % 2]))
 
     width = round(n * (0.34 if not small else 0.56))
     s = ship(width, 0.55)
     x, foot = (n - s.width) // 2, round(n * (0.89 if not small else 0.94))
     if n >= 32:                                     # its shadow, flat below it
         flat = s.resize((s.width, max(2, s.height // 3)), Image.NEAREST)
-        im.paste((66, 66, 82), (x, foot - flat.height + max(1, n // 24)), flat.getchannel('A').point(lambda a: 255 if a else 0))
+        im.paste((58, 8, 78), (x, foot - flat.height + max(1, n // 24)), flat.getchannel('A').point(lambda a: 255 if a else 0))
     im.paste(s, (x, foot - s.height), s.getchannel('A').point(lambda a: 255 if a else 0))
 
     im = im.convert('RGBA')                         # corners cut in whole pixels
