@@ -22,8 +22,7 @@ typedef struct {
     int fps;               // most pictures a second, 0 = as many as the display shows
     int music, effects;    // volumes, 0 to 100
     int songs;             // for the roads: a bit for each that may play
-    int touch;             // on a road a finger steers on: 0 = a stick that follows it, 1 = arrows that stay in place
-    int touch_size;        // of those controls: 0 small, 1 medium, 2 large
+    int touch_size;        // of the controls for fingers: 0 small, 1 medium, 2 large
     int last;              // the game played last: 0 = SkyRoads, 1 = Xmas Special
     char game[2][1024];    // the player's copies of the two, each a folder or a ZIP
     int key[A_COUNT][2];   // SDL scancodes, 0 = none

@@ -248,18 +248,13 @@ static void clear_binding(void) {
     listening = -1;
 }
 
-static const Choice sticks[] = {{"Stick", 0}, {"Arrows", 1}, {0}};
-static const Choice stick_sizes[] = {{"Small", 0}, {"Medium", 1}, {"Large", 2}, {0}};
+static const Choice touch_sizes[] = {{"Small", 0}, {"Medium", 1}, {"Large", 2}, {0}};
 
 static float draw_phone_controls(Box in) {
     Box b = {in.x, in.y, in.w, 98};
     ui_box(b, 12, card);
-    ui_text(BODY, 20, b.x + 18, b.y + 26, 0, text, "Steer with");
-    draw_choices(W_PAGE + 50, b, &cfg.touch, sticks, 40);
-    b.y += 110;
-    ui_box(b, 12, card);
     ui_text(BODY, 20, b.x + 18, b.y + 26, 0, text, "Size of the touch controls");
-    draw_choices(W_PAGE + 54, b, &cfg.touch_size, stick_sizes, 40);
+    draw_choices(W_PAGE + 54, b, &cfg.touch_size, touch_sizes, 40);
     float y = b.y + 110;
     y += ui_paragraph(14.5f, in.x + 4, y, in.w - 8, quiet, "On a road, steer with your left thumb: push up to go faster and down to slow down. Tap the right half of the screen to jump. In the game's menus, tap what you want.") + 24;
     char line[120];

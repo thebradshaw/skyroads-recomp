@@ -1,4 +1,4 @@
-// Controls for fingers. On a road the left thumb steers on a stick and the right
+// Controls for fingers. On a road the left thumb steers on a pad and the right
 // one jumps, anywhere on its half of the screen. In the original's menus a tap
 // chooses what is under it, by pressing the keys that lead there.
 #include "touch.h"
@@ -10,13 +10,13 @@ typedef struct { SDL_FingerID id; int part; float x, y; u8 code; } Finger;      
 enum { FINGERS = 10, ENTER = 0x1C, ESCAPE = 0x01, SPACE = 0x39, PAUSE = 0x19, UP = 0x48, LEFT = 0x4B, RIGHT = 0x4D, DOWN = 0x50 };
 static Finger fingers[FINGERS];
 static int held[A_COUNT], shown = 1;
-static float wide, high, inset_left, inset_right, base_x, base_y, knob_x, knob_y;   // the stick, and where it is pushed to
+static float wide, high, inset_left, inset_right, pad_x, pad_y;       // the middle of the steering pad
 
 static float size(void) {
     static const float sizes[3] = {0.8f, 1, 1.25f};
     return sizes[SDL_clamp(cfg.touch_size, 0, 2)];
 }
-#define STICK (62 * size())
+#define PAD (62 * size())
 #define BUTTON (50 * size())
 
 typedef struct { const char *name; Box box; int part; u8 code; } Pill;
@@ -50,21 +50,8 @@ void touch_insets(SDL_Window *window, SDL_Renderer *renderer, float *left, float
     *right = SDL_max(0, x1 - zero);
 }
 
-static void rest(void) {                        // where the stick is when nobody holds it
-    base_x = inset_left + 34 + STICK;
-    base_y = high - 26 - STICK;
-    knob_x = knob_y = 0;
-}
-
 static void steer(float x, float y) {
-    float dx = x - base_x, dy = y - base_y, far = SDL_sqrtf(dx * dx + dy * dy);
-    if (far > STICK && !cfg.touch) {            // the stick comes along, so that turning back is quick
-        base_x += dx * (1 - STICK / far);
-        base_y += dy * (1 - STICK / far);
-    }
-    float k = far > STICK ? STICK / far : 1;
-    knob_x = dx * k;
-    knob_y = dy * k;
+    float dx = x - pad_x, dy = y - pad_y, far = SDL_sqrtf(dx * dx + dy * dy);
     // Changing the speed takes a clearer push, or steering would do it by accident.
     held[A_LEFT] = far > 12 && dx < -0.38f * far;
     held[A_RIGHT] = far > 12 && dx > 0.38f * far;
@@ -105,7 +92,7 @@ static void choose(int screen, float x, float y) {
 }
 
 static void let_go(Finger *f) {
-    if (f->part == STEER) { held[A_LEFT] = held[A_RIGHT] = held[A_UP] = held[A_DOWN] = 0; rest(); }
+    if (f->part == STEER) { held[A_LEFT] = held[A_RIGHT] = held[A_UP] = held[A_DOWN] = 0; }
     if (f->part == KEY) host_key(f->code, 0, 0);
     f->part = NOTHING;
     held[A_JUMP] = 0;
@@ -137,7 +124,6 @@ static void put_down(Finger *f) {
     else {
         for (int i = 0; i < FINGERS; i++) if (fingers[i].part == STEER) return;
         f->part = STEER;
-        if (!cfg.touch) { base_x = SDL_max(f->x, inset_left + STICK * 0.5f); base_y = SDL_min(f->y, high - STICK * 0.5f); }
         steer(f->x, f->y);
     }
 }
@@ -198,13 +184,13 @@ static void arrow(SDL_Renderer *renderer, float x, float y, int dx, int dy, int 
 }
 
 void touch_draw(SDL_Window *window, SDL_Renderer *renderer) {
-    int screen = host_screen(), steering = 0;
+    int screen = host_screen();
     Pill p[4];
     if (!shown) return;
     ui_begin_phone(renderer, &wide, &high);
     touch_insets(window, renderer, &inset_left, &inset_right);
-    for (int i = 0; i < FINGERS; i++) steering |= fingers[i].part == STEER;
-    if (!steering) rest();
+    pad_x = inset_left + 34 + PAD;              // it always stays there
+    pad_y = high - 26 - PAD;
     if (screen == ON_ROAD && host_paused()) {
         Box b = {wide / 2 - 110, high / 2 - 26, 220, 52};
         ui_box(b, 26, (Color){16, 18, 44, 200});
@@ -218,14 +204,11 @@ void touch_draw(SDL_Window *window, SDL_Renderer *renderer) {
         ui_text(BODY, 16, b.x + b.w / 2, b.y + b.h / 2, 0.5f, ink, p[i].name);
     }
     if (screen != ON_ROAD || host_paused()) return;
-    circle(base_x, base_y, STICK, glass);
-    if (!cfg.touch) circle(base_x + knob_x, base_y + knob_y, STICK * 0.42f, steering ? lit : (Color){214, 226, 255, 60});
-    float away = STICK * 0.7f;
-    arrow(renderer, base_x - away, base_y, -1, 0, held[A_LEFT]);
-    arrow(renderer, base_x + away, base_y, 1, 0, held[A_RIGHT]);
-    arrow(renderer, base_x, base_y - away, 0, -1, held[A_UP]);
-    arrow(renderer, base_x, base_y + away, 0, 1, held[A_DOWN]);
-    float x = wide - inset_right - 34 - BUTTON, y = high - 34 - BUTTON;
-    circle(x, y, BUTTON, held[A_JUMP] ? lit : glass);
-    ui_text(BODY, 18 * size(), x, y, 0.5f, ink, "Jump");
+    circle(pad_x, pad_y, PAD, glass);
+    float away = PAD * 0.7f;
+    arrow(renderer, pad_x - away, pad_y, -1, 0, held[A_LEFT]);
+    arrow(renderer, pad_x + away, pad_y, 1, 0, held[A_RIGHT]);
+    arrow(renderer, pad_x, pad_y - away, 0, -1, held[A_UP]);
+    arrow(renderer, pad_x, pad_y + away, 0, 1, held[A_DOWN]);
+    circle(wide - inset_right - 34 - BUTTON, high - 34 - BUTTON, BUTTON, held[A_JUMP] ? lit : glass);
 }

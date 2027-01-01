@@ -67,7 +67,7 @@ The 3D view needs a graphics driver with OpenGL 2.1. Without one the game shows 
 
 The app needs Android 7 or newer on a 64-bit phone or tablet with OpenGL ES 3. It contains no game files: "Get the games" opens the makers' page, and "Choose the ZIPs" adds what you downloaded there.
 
-On a road, steer with your left thumb (up is faster, down is slower) and tap the right half of the screen to jump. Buttons at the top leave the road, change the view and pause. In the game's own menus, tap what you want; on the list of roads, the first tap chooses a road and the second starts it. The launcher's Controls page has fixed arrows instead of the stick, and three sizes. Gamepads work too, and hide the touch controls.
+On a road, steer with your left thumb (up is faster, down is slower) and tap the right half of the screen to jump. Buttons at the top leave the road, change the view and pause. In the game's own menus, tap what you want; on the list of roads, the first tap chooses a road and the second starts it. The launcher's Controls page has three sizes for the controls. Gamepads work too, and hide the touch controls.
 
 ## Building
 

@@ -15,7 +15,7 @@ static const struct { const char *name; size_t at; } numbers[] = {
     {"view", offsetof(Settings, view)}, {"wide", offsetof(Settings, wide)}, {"pixels", offsetof(Settings, pixels)},
     {"ship", offsetof(Settings, ship)}, {"hud", offsetof(Settings, hud)}, {"fps", offsetof(Settings, fps)},
     {"music", offsetof(Settings, music)}, {"effects", offsetof(Settings, effects)}, {"songs", offsetof(Settings, songs)}, {"last", offsetof(Settings, last)},
-    {"touch", offsetof(Settings, touch)}, {"touch_size", offsetof(Settings, touch_size)},
+    {"touch_size", offsetof(Settings, touch_size)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};
