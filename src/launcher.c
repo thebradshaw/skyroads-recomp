@@ -913,6 +913,7 @@ int launcher_run(SDL_Window *w, SDL_Renderer *r, const char *save, int have_3d) 
     has_3d = have_3d;
     if (!answer_lock) answer_lock = SDL_CreateMutex();
     find_games();
+    if (phone) keys_used = pad != NULL;
     page = ready[0] || ready[1] ? SETTINGS : FILES;
     chosen = cfg.last == 1;
     if (!ready[chosen] && ready[!chosen]) chosen = !chosen;
@@ -940,7 +941,7 @@ int launcher_run(SDL_Window *w, SDL_Renderer *r, const char *save, int have_3d) 
         }
         watch();
         music_run(now + 0.25);                  // ahead, in case a picture takes long
-        draw();
+        if (!away()) draw();
         next = SDL_max(next + 1 / 125., now);           // in case the display does not set the pace
         plat_wait(next);
     }

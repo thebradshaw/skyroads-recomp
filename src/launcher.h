@@ -7,6 +7,7 @@ extern SDL_Gamepad *pad;                                // platform_sdl.c: the o
 int gamepad_event(const SDL_Event *e);                  // keeps track of it, 1 if the event was about that
 void full_screen(int on);
 void next_view(void);
+int away(void);                                         // another app is in front: draw nothing
 extern int phone;                                       // a phone or tablet: for fingers, on a small screen
 
 // Runs the launcher in the program's window. Returns the game to play, 0 for

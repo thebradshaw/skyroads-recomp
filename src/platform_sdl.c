@@ -388,9 +388,18 @@ static void draw(void) {
 static SDL_Mutex *video;
 
 double plat_time(void) { return SDL_GetTicksNS() / 1e9; }
+static SDL_ThreadID game_thread;
 static SDL_AtomicInt asleep;                    // another app is in front of this one
-void plat_wait(double until) {
-    while (SDL_GetAtomicInt(&asleep)) SDL_Delay(20);
+
+// Nothing may be drawn then: Android has taken the graphics away, and what is made without them stays empty.
+int away(void) {
+    if (!SDL_GetAtomicInt(&asleep)) return 0;
+    SDL_Delay(10);
+    return 1;
+}
+
+void plat_wait(double until) {                  // the window's thread must go on: it is the one that hears of waking up
+    while (SDL_GetAtomicInt(&asleep) && SDL_GetCurrentThreadID() == game_thread) SDL_Delay(20);
     double t = until - plat_time();
     if (t > 0) SDL_DelayPrecise((Uint64)(t * 1e9));
 }
@@ -420,8 +429,11 @@ int gamepad_event(const SDL_Event *e) {
     return 1;
 }
 
+static double pause_until;                      // the game's pause key is held for a moment, or it would miss it
+
 static void events(void) {
     SDL_Event e;
+    if (pause_until && !SDL_GetAtomicInt(&asleep) && plat_time() > pause_until) { host_key(0x19, 0, 0); pause_until = 0; }
     while (SDL_PollEvent(&e)) if (!gamepad_event(&e) && !(phone && touch_event(&e, renderer, &game_at))) switch (e.type) {
         case SDL_EVENT_QUIT: closed = 1; host_quit(0); break;
         case SDL_EVENT_KEY_DOWN:
@@ -481,8 +493,11 @@ static bool SDLCALL app_events(void *unused, SDL_Event *e) {
     if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
         settings_save();
         SDL_SetAtomicInt(&asleep, 1);
-        if (host_screen() == ON_ROAD && !host_paused()) { host_key(0x19, 0, 1); host_key(0x19, 0, 0); }
-    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) SDL_SetAtomicInt(&asleep, 0);
+        if (host_screen() == ON_ROAD && !host_paused()) { host_key(0x19, 0, 1); pause_until = 1e9; }
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) {
+        if (pause_until) pause_until = plat_time() + 0.3;
+        SDL_SetAtomicInt(&asleep, 0);
+    }
     return true;
 }
 
@@ -554,6 +569,7 @@ void fatal(const char *fmt, ...) {
 static SDL_AtomicInt game_over;
 
 static int SDLCALL run_game(void *options) {
+    game_thread = SDL_GetCurrentThreadID();
     host_run(options);
     SDL_SetAtomicInt(&game_over, 1);
     return 0;
@@ -572,6 +588,7 @@ static void play(const char *save) {
     built = 1;
     if (audio) SDL_PauseAudioStreamDevice(audio);       // until the game is ready
     touch_start();
+    pause_until = 0;
     read_actions();                             // what chose the game may still be held down, and isn't meant for it
     host_reset();
     title_forget();
@@ -596,7 +613,7 @@ static void play(const char *save) {
     if (cfg.fps && !(mode && mode->refresh_rate > 0 && mode->refresh_rate < cfg.fps * 1.05f)) wait = 1.0 / cfg.fps;
     for (double next = 0; !SDL_GetAtomicInt(&game_over);) {
         events();
-        draw();
+        if (!away()) draw();
         next = SDL_max(next + wait, plat_time() - wait);
         plat_wait(next);
     }

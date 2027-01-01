@@ -177,7 +177,7 @@ int touch_held(int action) { return held[action]; }
 
 // ---- Drawing -----------------------------------------------------------------
 
-static const Color glass = {16, 18, 44, 90}, line = {214, 226, 255, 120}, lit = {196, 62, 206, 150}, ink = {238, 242, 255, 210};
+static const Color glass = {16, 18, 44, 135}, line = {214, 226, 255, 120}, lit = {196, 62, 206, 150}, ink = {238, 242, 255, 210};
 
 static void circle(float x, float y, float r, Color inside) {
     Box b = {x - r, y - r, r * 2, r * 2};

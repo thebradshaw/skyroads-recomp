@@ -311,8 +311,8 @@ static void build_road(void) {
 // ---- The ship ----------------------------------------------------------------
 
 // Its drawings: seen from the chase view or the classic one, in 13 turns, with
-// the nose at 5 heights and leaning 3 ways. A thread draws them when the game
-// starts, and any that isn't there yet is drawn when it is needed.
+// the nose at 5 heights and leaning 3 ways. A thread draws them when they
+// are first wanted, and any that isn't there yet is drawn when it is needed.
 enum { TURNS = 6, NOSES = 2, LEANS = 1, DRAWINGS = 2 * (2 * TURNS + 1) * (2 * NOSES + 1) * (2 * LEANS + 1) };
 static const float TURN = 0.13f, NOSE = 0.15f, LEAN = 0.16f, CHASE_SIZE = 0.776f, CHASE_ABOVE = 0.3f, CLASSIC_ABOVE = 0.24f;
 static u32 drawings[DRAWINGS][SPRITE_HIGH * SPRITE_WIDE];
@@ -810,7 +810,6 @@ static int set_up(void) {
         if (font8x8_basic[c][i / 8] >> (i % 8) & 1) font[c / 16 * 8 + i / 8][c % 16 * 8 + i % 8] = 0xFFFFFFFF;
     font[0][0] = font[0][1] = font[1][0] = font[1][1] = 0xFFFFFFFF;     // letter 0: a plain area
     upload(font_texture, 128, 64, font, 1);
-    SDL_DetachThread(SDL_CreateThread(draw_drawings, "ship", NULL));
     return 1;
 }
 
@@ -847,6 +846,8 @@ SDL_Texture *view3d_draw(int view, int w, int h, float shape, int smooth) {
     float light;
     int id = context ? host_road_steps(&a, &b, &light) : 0;
     if (!id || w < 16 || h < 16) return NULL;
+    static int drawing;
+    if (cfg.ship == SHIP_REDRAWN && !drawing) { drawing = 1; SDL_DetachThread(SDL_CreateThread(draw_drawings, "ship", NULL)); }
     SDL_GLContext theirs = SDL_GL_GetCurrentContext();
     int ok = make_target(w, h, smooth);
     if (ok) {

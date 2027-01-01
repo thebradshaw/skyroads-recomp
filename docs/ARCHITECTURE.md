@@ -29,7 +29,7 @@ The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vect
 
 In a pipe the ship shows only through the opening behind it (`draw_opening`), and what stands on the rows behind it is drawn over it again, so it vanishes and comes out as in the original. After the end of a road it isn't drawn, also as in the original. When the cockpit's camera is inside the ground or a block, that thing's colour fills the view (`inside_of`).
 
-The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
+The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so the first time that this ship is wanted. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
 
 By default the view has 400 lines, twice the original's, without smoothing, and the window enlarges it. `pixels` in settings.ini can make it 200 or the window's own. The ship and the explosion are then drawn pixel for pixel.
 

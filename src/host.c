@@ -213,9 +213,9 @@ int host_screen(void) { return at_screen; }
 void host_menu(int which) { menu = ON_MAIN_MENU + which; }
 int host_road_chosen(void) { return host_peek(0x933E); }
 
-static _Atomic double last_paused = -1;
-void host_pause(void) { last_paused = plat_time(); host_idle(); }
-int host_paused(void) { return plat_time() - last_paused < 0.1; }
+static _Atomic int paused;
+void host_pause(void) { paused = 1; host_idle(); }
+int host_paused(void) { return paused; }
 
 static void note_screen(void) {             // the game only listens to the keyboard itself while flying
     if (!(mem[9 * 4 + 2] | mem[9 * 4 + 3])) at_screen = menu;
@@ -247,6 +247,7 @@ static Step read_step(void) {
 
 void host_road(int event) {
     static int finished;
+    paused = 0;
     plat_video_lock();
     if (event == ROAD_READY) {
         finished = 0;
@@ -645,7 +646,7 @@ void host_reset(void) {
     memset(&pit, 0, sizeof pit);
     dsp.hz = 11111;
     pit.divisor = 0x10000;
-    dac_w = dac_r = graphics = in_tick = delivering = quitting = quit_code = 0;
+    paused = dac_w = dac_r = graphics = in_tick = delivering = quitting = quit_code = 0;
     key_head = key_tail = typed_head = typed_tail = 0;
     port60 = port61 = opl_reg = 0;
     dirty = 1;
