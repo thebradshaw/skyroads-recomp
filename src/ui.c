@@ -29,19 +29,31 @@ void ui_forget(void) {
     while (corner_count) SDL_DestroyTexture(corners[--corner_count].tex);
 }
 
-void ui_begin(SDL_Renderer *renderer) {
-    int w, h;
+static void begin(SDL_Renderer *renderer, float wide, float high, int *w, int *h) {
     out = renderer;
-    SDL_GetRenderOutputSize(out, &w, &h);
-    float s = SDL_max(0.25f, SDL_min(w / 1280.f, h / 720.f));
+    SDL_GetRenderOutputSize(out, w, h);
+    float s = SDL_max(0.25f, SDL_min(*w / wide, *h / high));
     if (s != scale) ui_forget();
     scale = s;
-    left = (w - 1280 * s) / 2;
-    top = (h - 720 * s) / 2;
     if (!faces[0].data) {
         stbtt_InitFont(&faces[BODY], font_body, 0);
         stbtt_InitFont(&faces[TITLE], font_title, 0);
     }
+}
+
+void ui_begin(SDL_Renderer *renderer) {
+    int w, h;
+    begin(renderer, 1280, 720, &w, &h);
+    left = (w - 1280 * scale) / 2;
+    top = (h - 720 * scale) / 2;
+}
+
+void ui_begin_phone(SDL_Renderer *renderer, float *wide, float *high) {
+    int w, h;
+    begin(renderer, 760, 440, &w, &h);
+    left = top = 0;
+    *wide = w / scale;
+    *high = h / scale;
 }
 
 void ui_pixels(float *x, float *y) { *x = *x * scale + left; *y = *y * scale + top; }

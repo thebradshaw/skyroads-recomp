@@ -17,7 +17,7 @@ Waiting loops are patched to sleep (`host_clock`, `host_idle`). Set `SKYROADS_PO
 ## The 3D view
 The game keeps running and drawing its own picture. `host_road`, called from patches, copies the road's blocks, colours and backdrop when a road starts, and the ship's place at every step. `src/view3d.c` moves the ship between the last two steps, so it follows the display's rate while the physics stay at 36 steps a second; the picture is up to one step (28 ms) behind.
 
-It draws with OpenGL 2.1 in a context of its own, into a texture that belongs to SDL's renderer. Without OpenGL the program falls back to the original picture. "Road Completed" is cut out of the original's picture (`host_dashboard`).
+It draws with OpenGL 2.1, or OpenGL ES 3 on Android, in a context of its own, into a texture that belongs to SDL's renderer. Without OpenGL the program falls back to the original picture. "Road Completed" is cut out of the original's picture (`host_dashboard`).
 
 Lengths across are in the original's pixels at the ship: a block is 46 wide, and 20 or 40 high. Heights are stretched by 1.2, because those pixels weren't square. The original never says how long a block is; `ROW` is a guess that looks right.
 
@@ -29,7 +29,7 @@ The dashboard of the classic and cockpit views is a model (`src/dash3d.c`): vect
 
 In a pipe the ship shows only through the opening behind it (`draw_opening`), and what stands on the rows behind it is drawn over it again, so it vanishes and comes out as in the original. After the end of a road it isn't drawn, also as in the original. When the cockpit's camera is inside the ground or a block, that thing's colour fills the view (`inside_of`).
 
-The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so when the game starts. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
+The ship is a flat picture that faces the viewer. `src/ship.c` draws it from a small model in 390 positions (13 turns, 5 heights of the nose, 3 ways to lean, two views), with whole pixels and the original's few colours; a thread does so the first time that this ship is wanted. With `ship=1` the 3D views show the original's own pictures instead, the very one that the game chose (0E30); the chase camera is then further away, so that they keep their pixels.
 
 By default the view has 400 lines, twice the original's, without smoothing, and the window enlarges it. `pixels` in settings.ini can make it 200 or the window's own. The ship and the explosion are then drawn pixel for pixel.
 
@@ -44,6 +44,15 @@ On a wide screen `src/title.c` completes the title's road and clouds at both sid
 `tools/icon.py` draws the icon, a scene like the 3D view, with the ship of `src/ship.c` on a checkered road like the title's; nothing in it comes from the game's files. `res/skyroads.ico` holds it in eight sizes for the Windows program, each drawn with its own pixels; `res/icon.png` (256 pixels) is the window's icon elsewhere.
 
 A ZIP that the player chose, dropped or downloaded is copied to `games` in the save folder. One that lies next to the program is used where it is.
+
+## Android
+`android/` is a small Gradle project. It takes SDL's activity from SDL's own package and builds everything else with the same `CMakeLists.txt`, as `libmain.so`. `MainActivity.java` only asks for the display's highest rate, which Android doesn't give to games by itself, and ends the process with the activity.
+
+Android doesn't let an app run files that it wrote, but memory can be made executable, which is all that TinyCC needs here. It compiles for ARM64 and x86-64, so there is no build for 32-bit phones.
+
+`phone` (in `src/platform_sdl.c`) switches to the version for fingers: the launcher draws fewer, larger things (`draw_phone` in `src/launcher.c`), and `src/touch.c` puts controls over the game. In the original's menus a tap presses the keys that lead to what was tapped. When another app comes to the front, a road goes into the game's own pause and the game's thread waits.
+
+To try all that on a computer, set `SKYROADS_PHONE=1`; the mouse is the finger.
 
 ## Music
 The game draws one of 12 songs whenever a road is chosen from the menu. `host_road_song` draws again if the player switched that one off, and `host_no_song` keeps the game from loading any if all are off. In the launcher `src/music.c` plays the songs itself. Its writes to the AdLib were compared with the game's own for 45 seconds of the intro: they are the same.

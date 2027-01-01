@@ -37,10 +37,12 @@ if(UNIX)
   target_link_libraries(game PUBLIC m)
 endif()
 
-add_executable(skyroads-headless src/platform_headless.c)
-target_link_libraries(skyroads-headless game)
-
 option(HEADLESS_ONLY "Build only the test program, without SDL" OFF)
+if(HEADLESS_ONLY OR NOT ANDROID)
+  add_executable(skyroads-headless src/platform_headless.c)
+  target_link_libraries(skyroads-headless game)
+endif()
+
 if(NOT HEADLESS_ONLY)
   find_package(SDL3 3.4 CONFIG QUIET)
   if(NOT SDL3_FOUND)
@@ -58,7 +60,13 @@ if(NOT HEADLESS_ONLY)
     OUTPUT ${GEN}/fonts.c
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/embed.py ${GEN}/fonts.c font_body=${FONTS}/Nunito.ttf font_title=${FONTS}/RussoOne.ttf icon_png=${CMAKE_SOURCE_DIR}/res/icon.png
     DEPENDS tools/embed.py ${FONTS}/Nunito.ttf ${FONTS}/RussoOne.ttf res/icon.png)
-  add_executable(skyroads WIN32 src/platform_sdl.c src/launcher.c src/backdrop.c src/ui.c src/pictures.c src/music.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
+  if(ANDROID)                                   # a library, which SDL's activity loads; see android/
+    add_library(skyroads SHARED)
+    set_target_properties(skyroads PROPERTIES OUTPUT_NAME main)
+  else()
+    add_executable(skyroads WIN32)
+  endif()
+  target_sources(skyroads PRIVATE src/platform_sdl.c src/launcher.c src/touch.c src/backdrop.c src/ui.c src/pictures.c src/music.c ${GEN}/fonts.c src/view3d.c src/dash3d.c src/ship.c src/title.c src/levels.c src/settings.c)
   target_include_directories(skyroads PRIVATE third_party/stb)
   if(WIN32)
     target_sources(skyroads PRIVATE res/skyroads.rc)

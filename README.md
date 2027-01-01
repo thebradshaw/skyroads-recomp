@@ -1,17 +1,19 @@
 <h1 align="center">SkyRoads Recomp</h1>
 
-<p align="center">The 1993 DOS classic SkyRoads and its Xmas Special, running natively on Windows and Linux, with optional widescreen 3D views, gamepad support and a launcher.<br>Made by Vibe Slop Studios.</p>
+<p align="center">The 1993 DOS classic SkyRoads and its Xmas Special, running natively on Windows, Linux and Android, with optional widescreen 3D views, gamepad support and a launcher.<br>Made by Vibe Slop Studios.</p>
 
 <p align="center">
   <a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest/download/skyroads-recomp-windows-x64.zip"><img alt="Download for Windows" src="https://img.shields.io/badge/Download-Windows%20(x64)-b0148f?style=for-the-badge&logo=windows&logoColor=white" height="44"></a>
   &nbsp;
   <a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest/download/skyroads-recomp-linux-x64.tar.gz"><img alt="Download for Linux" src="https://img.shields.io/badge/Download-Linux%20(x64)-555555?style=for-the-badge&logo=linux&logoColor=white" height="44"></a>
+  &nbsp;
+  <a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest/download/skyroads-recomp-android.apk"><img alt="Download for Android" src="https://img.shields.io/badge/Download-Android%20(APK)-2e7d4f?style=for-the-badge&logo=android&logoColor=white" height="44"></a>
 </p>
 <p align="center"><a href="https://github.com/thebradshaw/skyroads-recomp/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/thebradshaw/skyroads-recomp?label=latest%20release&style=flat-square"></a></p>
 
 <p align="center"><img alt="The classic view in widescreen 3D" src="docs/screenshots/classic-3d.png" width="820"></p>
 
-**To play:** download, unpack, and start `SkyRoads.exe` (on Linux, `skyroads`). The launcher finds the ZIPs of the original freeware games next to it or in your Downloads folder.
+**To play:** download, unpack, and start `SkyRoads.exe` (on Linux, `skyroads`). The launcher finds the ZIPs of the original freeware games next to it or in your Downloads folder. On Android, open the APK to install it ([more](#on-android)).
 
 **You need the original games.** They are not in this repository or its downloads. "Get the games" in the launcher opens [the makers' page](http://www.bluemoon.ee/history/skyroads/) and adds the games once you have downloaded them there. You can also drop a ZIP or folder on the window. Only the freeware versions work; the registered 1.0 isn't supported.
 
@@ -28,6 +30,8 @@ A fan project, not affiliated with or endorsed by Bluemoon Interactive.
 | ![The launcher's settings](docs/screenshots/launcher.png) | ![The launcher's soundtrack page](docs/screenshots/soundtrack.png) |
 | The launcher | The soundtrack page |
 
+<p align="center"><img alt="A road on Android with the touch controls" src="docs/screenshots/android.png" width="820"><br>On Android, with touch controls</p>
+
 <p align="center"><a href="https://buymeacoffee.com/chrisbradshaw"><img alt="Buy me a coffee" src="docs/coffee.svg" width="400"></a></p>
 
 ## What it does
@@ -38,6 +42,7 @@ A fan project, not affiliated with or endorsed by Bluemoon Interactive.
 - **Your choice of look.** The original's ship or one redrawn from more sides, large, small or no pixels, four dashboard layouts and a CRT look.
 - **Keyboard and gamepad.** Every key and button can be changed.
 - **The soundtrack.** Listen to the original music and choose which of the 12 road tracks may play.
+- **Touch controls** on Android.
 - **A launcher** for both games, with all the settings in one place.
 
 ## Playing
@@ -63,6 +68,12 @@ Progress and `settings.ini` are kept in your user folder. `skyroads GAME SAVE_FO
 
 The 3D view needs a graphics driver with OpenGL 2.1. Without one the game shows the original picture.
 
+### On Android
+
+The app isn't in an app store, so Android asks you to allow the installation. It needs Android 7 or newer on a 64-bit phone or tablet with OpenGL ES 3. It contains no game files: "Get the games" opens the makers' page, and "Choose the ZIPs" adds what you downloaded there.
+
+On a road, steer with your left thumb (up is faster, down is slower) and tap the right half of the screen to jump. Buttons at the top leave the road, change the view and pause. In the game's own menus, tap what you want; on the list of roads, the first tap chooses a road and the second starts it. The launcher's Controls page has three sizes for the controls. Gamepads work too, and hide the touch controls.
+
 ## Building
 
 You need CMake, a C compiler (GCC, Clang or MinGW) and Python 3. SDL3 is downloaded if it isn't installed.
@@ -71,6 +82,8 @@ You need CMake, a C compiler (GCC, Clang or MinGW) and Python 3. SDL3 is downloa
     cmake --build build
 
 For Windows, from Linux with MinGW installed, add `-DCMAKE_TOOLCHAIN_FILE=cmake-mingw.cmake`. With `-DHEADLESS_ONLY=ON` only the test program is built.
+
+For Android you need its SDK and NDK 28.2, and Gradle 9. `gradle -p android assembleRelease` makes `android/app/build/outputs/apk/release/app-release.apk`. It is signed with your own debug key, unless `SKYROADS_KEYSTORE` and `SKYROADS_KEYSTORE_PASSWORD` name another (alias `skyroads`).
 
 After a change, `python3 tools/check.py build/skyroads-headless GAME` plays the intro and the demo and compares every picture with the version that was checked against DOSBox. How it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

@@ -61,9 +61,10 @@ enum { ROAD_AHEAD = 34, SAMPLES = 4 };
 static SDL_Window *window;
 static SDL_Renderer *renderer;
 static SDL_GLContext context;
+static int es;                  // OpenGL ES 3, as on phones, instead of OpenGL 2.1
 static SDL_Texture *shown_texture;
-static GLuint shown_id, target, multi_target, multi_colour, multi_depth;
-static int width, height;
+static GLuint shown_id, target, multi_target, multi_colour, multi_depth, resolved, resolved_colour;
+static int width, height, two_steps;
 
 // ---- Shaders ---------------------------------------------------------------
 
@@ -176,8 +177,13 @@ static const char dash_fragment[] = "varying vec4 colour; uniform float solid; v
 typedef enum { P_SPACE, P_PICTURE, P_ROAD, P_SPRITE, P_BAR, P_DASH, PROGRAMS } Program;
 static GLuint programs[PROGRAMS], current;
 
+// The shaders are written for OpenGL 2.1. These lines let OpenGL ES 3 read them too.
+static const char es_vertex[] = "#version 300 es\n#define attribute in\n#define varying out\n";
+static const char es_fragment[] =
+    "#version 300 es\nprecision highp float;\n#define varying in\n#define texture2D texture\n#define gl_FragColor colour_out\nout vec4 colour_out;\n";
+
 static GLuint shader(GLenum type, const char *a, const char *b, const char *c) {
-    const char *text[] = {"#version 120\n", a, b, c};
+    const char *text[] = {!es ? "#version 120\n" : type == GL_VERTEX_SHADER ? es_vertex : es_fragment, a, b, c};
     GLuint s = glCreateShader_(type);
     glShaderSource_(s, 4, text, NULL);
     glCompileShader_(s);
@@ -305,8 +311,8 @@ static void build_road(void) {
 // ---- The ship ----------------------------------------------------------------
 
 // Its drawings: seen from the chase view or the classic one, in 13 turns, with
-// the nose at 5 heights and leaning 3 ways. A thread draws them when the game
-// starts, and any that isn't there yet is drawn when it is needed.
+// the nose at 5 heights and leaning 3 ways. A thread draws them when they
+// are first wanted, and any that isn't there yet is drawn when it is needed.
 enum { TURNS = 6, NOSES = 2, LEANS = 1, DRAWINGS = 2 * (2 * TURNS + 1) * (2 * NOSES + 1) * (2 * LEANS + 1) };
 static const float TURN = 0.13f, NOSE = 0.15f, LEAN = 0.16f, CHASE_SIZE = 0.776f, CHASE_ABOVE = 0.3f, CLASSIC_ABOVE = 0.24f;
 static u32 drawings[DRAWINGS][SPRITE_HIGH * SPRITE_WIDE];
@@ -343,7 +349,11 @@ static void upload(GLuint t, int w, int h, const void *rgba, int smooth) {
     glTexParameteri_(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, smooth ? GL_LINEAR : GL_NEAREST);
     glTexParameteri_(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri_(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexImage2D_(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_BGRA, GL_UNSIGNED_BYTE, rgba);
+    if (es) {                                   // it doesn't take BGRA, but can swap the two when it reads them
+        glTexParameteri_(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_R, GL_BLUE);
+        glTexParameteri_(GL_TEXTURE_2D, GL_TEXTURE_SWIZZLE_B, GL_RED);
+    }
+    glTexImage2D_(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, es ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, rgba);
 }
 
 static void screen_quads(const float (*v)[4], int count) {
@@ -741,7 +751,7 @@ static int make_target(int w, int h, int smooth) {
     SDL_DestroyProperties(p);
     if (!shown_texture) return 0;
     SDL_SetTextureBlendMode(shown_texture, SDL_BLENDMODE_NONE);
-    shown_id = (GLuint)SDL_GetNumberProperty(SDL_GetTextureProperties(shown_texture), SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0);
+    shown_id = (GLuint)SDL_GetNumberProperty(SDL_GetTextureProperties(shown_texture), es ? SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER : SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0);
     width = w;
     height = h;
     SDL_FlushRenderer(renderer);
@@ -751,6 +761,8 @@ static int make_target(int w, int h, int smooth) {
         glGenFramebuffers_(1, &multi_target);
         glGenRenderbuffers_(1, &multi_colour);
         glGenRenderbuffers_(1, &multi_depth);
+        glGenFramebuffers_(1, &resolved);
+        glGenRenderbuffers_(1, &resolved_colour);
     }
     GLint most = 0;
     glGetIntegerv_(GL_MAX_SAMPLES, &most);
@@ -763,6 +775,13 @@ static int make_target(int w, int h, int smooth) {
     glFramebufferRenderbuffer_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, multi_colour);
     glFramebufferRenderbuffer_(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, multi_depth);
     int ok = glCheckFramebufferStatus_(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    if (es && samples) {                        // it can't turn the picture over while it resolves the samples
+        glBindRenderbuffer_(GL_RENDERBUFFER, resolved_colour);
+        glRenderbufferStorageMultisample_(GL_RENDERBUFFER, 0, GL_RGBA8, w, h);
+        glBindFramebuffer_(GL_FRAMEBUFFER, resolved);
+        glFramebufferRenderbuffer_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_RENDERBUFFER, resolved_colour);
+    }
+    two_steps = es && samples;
     glBindFramebuffer_(GL_FRAMEBUFFER, target);
     glFramebufferTexture2D_(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, shown_id, 0);
     return ok && glCheckFramebufferStatus_(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
@@ -791,17 +810,22 @@ static int set_up(void) {
         if (font8x8_basic[c][i / 8] >> (i % 8) & 1) font[c / 16 * 8 + i / 8][c % 16 * 8 + i % 8] = 0xFFFFFFFF;
     font[0][0] = font[0][1] = font[1][0] = font[1][1] = 0xFFFFFFFF;     // letter 0: a plain area
     upload(font_texture, 128, 64, font, 1);
-    SDL_DetachThread(SDL_CreateThread(draw_drawings, "ship", NULL));
     return 1;
 }
 
 int view3d_init(SDL_Window *w, SDL_Renderer *r) {
     window = w;
     renderer = r;
-    if (SDL_strcmp(SDL_GetRendererName(r), "opengl")) return 0;
+    es = !SDL_strcmp(SDL_GetRendererName(r), "opengles2");
+    if (!es && SDL_strcmp(SDL_GetRendererName(r), "opengl")) return 0;
     SDL_GLContext theirs = SDL_GL_GetCurrentContext();
     if (!theirs) return 0;
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 1);
+    if (es) {
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+        SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    }
     context = SDL_GL_CreateContext(w);
     SDL_GL_SetAttribute(SDL_GL_SHARE_WITH_CURRENT_CONTEXT, 0);
     if (!context) { SDL_Log("No 3D: %s", SDL_GetError()); return 0; }
@@ -822,6 +846,8 @@ SDL_Texture *view3d_draw(int view, int w, int h, float shape, int smooth) {
     float light;
     int id = context ? host_road_steps(&a, &b, &light) : 0;
     if (!id || w < 16 || h < 16) return NULL;
+    static int drawing;
+    if (cfg.ship == SHIP_REDRAWN && !drawing) { drawing = 1; SDL_DetachThread(SDL_CreateThread(draw_drawings, "ship", NULL)); }
     SDL_GLContext theirs = SDL_GL_GetCurrentContext();
     int ok = make_target(w, h, smooth);
     if (ok) {
@@ -852,6 +878,11 @@ SDL_Texture *view3d_draw(int view, int w, int h, float shape, int smooth) {
         glBindFramebuffer_(GL_FRAMEBUFFER, multi_target);
         draw_scene(view, &a, &b, light);
         glBindFramebuffer_(GL_READ_FRAMEBUFFER, multi_target);
+        if (two_steps) {
+            glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, resolved);
+            glBlitFramebuffer_(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            glBindFramebuffer_(GL_READ_FRAMEBUFFER, resolved);
+        }
         glBindFramebuffer_(GL_DRAW_FRAMEBUFFER, target);
         glBlitFramebuffer_(0, 0, w, h, 0, h, w, 0, GL_COLOR_BUFFER_BIT, GL_NEAREST);     // resolve the samples
         glFlush_();
