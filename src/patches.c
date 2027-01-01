@@ -33,13 +33,13 @@ const Patch patches[] = {
     {0x484A, "host_clock();host_logo(1);"},                 // the title sliding in
     {0x48E6, "host_logo(0);"},                              // and there it is
     {0x203C, "host_idle();"},                               // pause: until P is let go,
-    {0x2050, "host_idle();"},                               // until any key is pressed,
+    {0x2050, "host_pause();"},                              // until any key is pressed,
     {0x2125, "host_idle();"},                               // and until all are let go
-    // Gamepad buttons mean different things in each menu.
+    // Gamepad buttons and fingers mean different things in each menu.
     {0x4FC2, "host_menu(MAIN_MENU);"},
-    {0x4CC0, "host_menu(OTHER_MENU);"},                     // Controls
-    {0x4DE8, "host_menu(OTHER_MENU);"},                     // Help
-    {0x52C5, "host_menu(OTHER_MENU);"},                     // choosing a road
+    {0x4CC0, "host_menu(CONTROLS_MENU);"},                  // Controls
+    {0x4DE8, "host_menu(HELP_MENU);"},                      // Help
+    {0x52C5, "host_menu(ROADS_MENU);"},                     // choosing a road
     // Wide screens complete the choice of a road.
     {0x526F, "host_levels(1);"},                            // drawn, about to fade in
     {0x5361, "host_levels(0);"},                            // faded out

@@ -8,3 +8,7 @@ build*/
 *.exe
 *.CFG
 *.zip
+.gradle/
+android/app/.cxx/
+local.properties
+*.keystore

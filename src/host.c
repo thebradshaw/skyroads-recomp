@@ -210,7 +210,12 @@ static _Atomic int at_screen;               // read by the window's thread
 static int menu = ON_INTRO;
 
 int host_screen(void) { return at_screen; }
-void host_menu(int which) { menu = which == MAIN_MENU ? ON_MAIN_MENU : ON_OTHER_MENU; }
+void host_menu(int which) { menu = ON_MAIN_MENU + which; }
+int host_road_chosen(void) { return host_peek(0x933E); }
+
+static _Atomic double last_paused = -1;
+void host_pause(void) { last_paused = plat_time(); host_idle(); }
+int host_paused(void) { return plat_time() - last_paused < 0.1; }
 
 static void note_screen(void) {             // the game only listens to the keyboard itself while flying
     if (!(mem[9 * 4 + 2] | mem[9 * 4 + 3])) at_screen = menu;

@@ -6,6 +6,8 @@
 extern SDL_Gamepad *pad;                                // platform_sdl.c: the one in use, or NULL
 int gamepad_event(const SDL_Event *e);                  // keeps track of it, 1 if the event was about that
 void full_screen(int on);
+void next_view(void);
+extern int phone;                                       // a phone or tablet: for fingers, on a small screen
 
 // Runs the launcher in the program's window. Returns the game to play, 0 for
 // SkyRoads or 1 for the Xmas Special, or -1 to quit.
@@ -16,6 +18,7 @@ typedef struct { float x, y, w, h; } Box;
 typedef struct { u8 r, g, b, a; } Color;
 enum { BODY, TITLE };                                   // typefaces
 void ui_begin(SDL_Renderer *renderer);
+void ui_begin_phone(SDL_Renderer *renderer, float *w, float *h);    // larger units: at least 760x440 from the top left corner; says how many
 void ui_forget(void);                                   // the graphics device lost its textures
 void ui_point(float *x, float *y);                      // window coordinates to units
 void ui_pixels(float *x, float *y);                     // and back

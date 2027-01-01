@@ -8,13 +8,14 @@
 // SDL scancodes, and gamepad buttons: south or right trigger, start, east, back.
 #define KEYS {{80}, {79}, {82}, {81}, {44}, {40, 88}, {41}, {19}}
 #define BUTTONS {{13, -1}, {14, -1}, {11, -1}, {12, -1}, {0, 101}, {6, -1}, {1, -1}, {4, -1}}
-Settings cfg = {.wide = 1, .view = VIEW_CLASSIC, .pixels = PIXELS_FINE, .ship = SHIP_ORIGINAL, .hud = HUD_FULL, .songs = 0xFFF, .music = 100, .effects = 100, .key = KEYS, .pad = BUTTONS};
+Settings cfg = {.wide = 1, .view = VIEW_CLASSIC, .pixels = PIXELS_FINE, .ship = SHIP_ORIGINAL, .hud = HUD_FULL, .songs = 0xFFF, .touch_size = 1, .music = 100, .effects = 100, .key = KEYS, .pad = BUTTONS};
 
 static const struct { const char *name; size_t at; } numbers[] = {
     {"crt", offsetof(Settings, crt)}, {"fullscreen", offsetof(Settings, fullscreen)},
     {"view", offsetof(Settings, view)}, {"wide", offsetof(Settings, wide)}, {"pixels", offsetof(Settings, pixels)},
     {"ship", offsetof(Settings, ship)}, {"hud", offsetof(Settings, hud)}, {"fps", offsetof(Settings, fps)},
     {"music", offsetof(Settings, music)}, {"effects", offsetof(Settings, effects)}, {"songs", offsetof(Settings, songs)}, {"last", offsetof(Settings, last)},
+    {"touch", offsetof(Settings, touch)}, {"touch_size", offsetof(Settings, touch_size)},
 };
 #define NUMBERS (int)(sizeof numbers / sizeof *numbers)
 static const char *const actions[A_COUNT] = {"left", "right", "up", "down", "jump", "start", "back", "pause"};

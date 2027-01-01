@@ -8,6 +8,7 @@
 #include "title.h"
 #include "levels.h"
 #include "launcher.h"
+#include "touch.h"
 #include <stdarg.h>
 #include <stdlib.h>
 
@@ -17,6 +18,7 @@ static SDL_Texture *texture;
 static SDL_AudioStream *audio;
 SDL_Gamepad *pad;
 static int have_3d, closed;                 // closed: the player closed the window
+int phone;
 
 // ---- Keyboard: SDL scancodes to the set-1 codes a DOS keyboard sends ------
 
@@ -68,7 +70,9 @@ enum { BUTTONS = A_COUNT - A_JUMP };
 static const DosKey button_keys[][BUTTONS] = {      // jump, start, back, pause
     [ON_INTRO] = {ENTER, ENTER, ENTER, ENTER},
     [ON_MAIN_MENU] = {ENTER, ENTER, {0}, ESCAPE},
-    [ON_OTHER_MENU] = {ENTER, ENTER, ESCAPE, ESCAPE},
+    [ON_CONTROLS] = {ENTER, ENTER, ESCAPE, ESCAPE},
+    [ON_HELP] = {ENTER, ENTER, ESCAPE, ESCAPE},
+    [ON_ROADS] = {ENTER, ENTER, ESCAPE, ESCAPE},
     [ON_ROAD] = {{0x39, 0}, ESCAPE, {0}, {0x19, 0}},
     [ON_DEMO] = {ESCAPE, ESCAPE, ESCAPE, ESCAPE},
 };
@@ -91,6 +95,7 @@ static void read_actions(void) {
     }
     for (int i = 0; i < A_COUNT; i++) {
         int button = pad_pressed(cfg.pad[i][0]) || pad_pressed(cfg.pad[i][1]), on = i < A_JUMP && button, b = i - A_JUMP;
+        if (button) touch_other_input();
         if (b >= 0 && button != button_down[b]) {
             button_down[b] = button;
             if (button) button_held[b] = button_keys[host_screen()][b];
@@ -104,6 +109,7 @@ static void read_actions(void) {
         on |= i == A_RIGHT && x > 12000;
         on |= i == A_UP && y < -16000;
         on |= i == A_DOWN && y > 16000;
+        on |= i <= A_JUMP && touch_held(i);
         if (i == A_START && alt_enter) on = 0;
         if (on != action_down[i]) host_key(action_keys[i].code, action_keys[i].ext, action_down[i] = on);
     }
@@ -144,7 +150,7 @@ static void toggle(const char *name, int *setting) {
     settings_save();
 }
 
-static void next_view(void) {
+void next_view(void) {
     static const char *const names[VIEW_COUNT] = {"chase", "cockpit", "classic in 3D", "original"};
     if (!have_3d) { say("View", "3D needs a newer graphics driver"); return; }
     cfg.view = (cfg.view + 1) % VIEW_COUNT;
@@ -174,6 +180,7 @@ static void next_hud(void) {
 }
 
 void full_screen(int on) {
+    if (phone) return;                          // there it always fills the screen
     cfg.fullscreen = on;
     SDL_SetWindowFullscreen(window, on);
     settings_save();
@@ -327,6 +334,8 @@ static SDL_Texture *draw_title(float shape) {         // or the choice of a road
     return title;
 }
 
+static SDL_FRect game_at;                       // where the picture is, in the window's pixels
+
 static void draw(void) {
     static u32 frame[SCREEN_W * SCREEN_H];
     int ow, oh;
@@ -351,16 +360,19 @@ static void draw(void) {
         SDL_UpdateTexture(texture, NULL, frame, SCREEN_W * 4);
         picture = texture;
     }
+    game_at = dst;
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     SDL_RenderClear(renderer);
     if (!cfg.crt || !draw_crt(picture, &dst, smooth)) {
         if (smooth || !SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_PIXELART)) SDL_SetTextureScaleMode(picture, SDL_SCALEMODE_NEAREST);
         SDL_RenderTexture(renderer, picture, NULL, &dst);
     }
+    if (phone) touch_draw(window, renderer);
     if (plat_time() < note_until) {
         float k = SDL_max(1, oh / 360);
         SDL_SetRenderScale(renderer, k, k);
         SDL_FRect box = {ow / k / 2 - SDL_strlen(note) * 4 - 8, oh / k - 34, SDL_strlen(note) * 8 + 16, 20};
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
         SDL_RenderFillRect(renderer, &box);
         SDL_SetRenderDrawColor(renderer, 255, 255, 255, 255);
         SDL_RenderDebugText(renderer, box.x + 8, box.y + 6, note);
@@ -376,7 +388,9 @@ static void draw(void) {
 static SDL_Mutex *video;
 
 double plat_time(void) { return SDL_GetTicksNS() / 1e9; }
+static SDL_AtomicInt asleep;                    // another app is in front of this one
 void plat_wait(double until) {
+    while (SDL_GetAtomicInt(&asleep)) SDL_Delay(20);
     double t = until - plat_time();
     if (t > 0) SDL_DelayPrecise((Uint64)(t * 1e9));
 }
@@ -408,21 +422,27 @@ int gamepad_event(const SDL_Event *e) {
 
 static void events(void) {
     SDL_Event e;
-    while (SDL_PollEvent(&e)) if (!gamepad_event(&e)) switch (e.type) {
+    while (SDL_PollEvent(&e)) if (!gamepad_event(&e) && !(phone && touch_event(&e, renderer, &game_at))) switch (e.type) {
         case SDL_EVENT_QUIT: closed = 1; host_quit(0); break;
         case SDL_EVENT_KEY_DOWN:
             if (e.key.repeat) break;
+            if (e.key.scancode == SDL_SCANCODE_AC_BACK) { host_key(0x01, 0, 1); break; }        // Android's Back is Esc
+            touch_other_input();
             hot_key(&e.key);
             other_key(e.key.scancode, 1);
             break;
         case SDL_EVENT_GAMEPAD_BUTTON_DOWN: if (e.gbutton.button == SDL_GAMEPAD_BUTTON_NORTH && !is_bound_button(SDL_GAMEPAD_BUTTON_NORTH)) next_view(); break;
-        case SDL_EVENT_KEY_UP: other_key(e.key.scancode, 0); break;
+        case SDL_EVENT_KEY_UP:
+            if (e.key.scancode == SDL_SCANCODE_AC_BACK) host_key(0x01, 0, 0);
+            else other_key(e.key.scancode, 0);
+            break;
         case SDL_EVENT_RENDER_TARGETS_RESET: case SDL_EVENT_RENDER_DEVICE_RESET:
             if (sharp) SDL_DestroyTexture(sharp);
             if (glow) SDL_DestroyTexture(glow);
             if (mask) SDL_DestroyTexture(mask);
             sharp = glow = mask = NULL;
             view3d_reset();
+            ui_forget();
             if (title) SDL_DestroyTexture(title);
             title = NULL;
             break;
@@ -443,7 +463,7 @@ static void SDLCALL feed(void *user, SDL_AudioStream *s, int need, int total) {
     }
 }
 
-#ifndef _WIN32                                  // on Windows the program file has the icon in all sizes
+#if !defined _WIN32 && !defined __ANDROID__     // on Windows the program file has the icon in all sizes
 extern const unsigned char icon_png[];
 extern const unsigned icon_png_size;
 
@@ -454,18 +474,48 @@ static void set_icon(void) {
 }
 #endif
 
+// On a phone the game rests while another app is in front, and a road waits in
+// the game's own pause. SDL calls this before it stops the window's thread.
+static bool SDLCALL app_events(void *unused, SDL_Event *e) {
+    (void)unused;
+    if (e->type == SDL_EVENT_WILL_ENTER_BACKGROUND) {
+        settings_save();
+        SDL_SetAtomicInt(&asleep, 1);
+        if (host_screen() == ON_ROAD && !host_paused()) { host_key(0x19, 0, 1); host_key(0x19, 0, 0); }
+    } else if (e->type == SDL_EVENT_DID_ENTER_FOREGROUND) SDL_SetAtomicInt(&asleep, 0);
+    return true;
+}
+
 void plat_init(const Options *o) {
     (void)o;
+#ifdef __ANDROID__
+    phone = 1;
+#else
+    phone = SDL_getenv("SKYROADS_PHONE") != NULL;       // to try it on a computer
+#endif
+    SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_ORIENTATIONS, "LandscapeLeft LandscapeRight");
     if (!SDL_Init(SDL_INIT_VIDEO)) fatal("Could not start the display: %s", SDL_GetError());
+    if (phone) {                                // a mouse is a finger; SDL forgets that if it is told before
+        SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+        SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "1");
+    }
     SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     SDL_WindowFlags f = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY;
-    SDL_SetHint(SDL_HINT_RENDER_DRIVER, "opengl");      // the 3D view needs it
-    if (!SDL_CreateWindowAndRenderer("SkyRoads", 1280, 720, f, &window, &renderer)) {
+    SDL_SetHint(SDL_HINT_RENDER_DRIVER, phone ? "opengles2" : "opengl");        // the 3D view needs it
+    int w = 1280, h = 720;
+    if (phone) {
+        const SDL_DisplayMode *m = SDL_GetDesktopDisplayMode(SDL_GetPrimaryDisplay());
+        if (m) { w = m->w; h = m->h; }
+        f |= SDL_WINDOW_FULLSCREEN;
+        SDL_AddEventWatch(app_events, NULL);
+    }
+    if (!SDL_CreateWindowAndRenderer("SkyRoads", w, h, f, &window, &renderer)) {
         SDL_ResetHint(SDL_HINT_RENDER_DRIVER);
         if (!SDL_CreateWindowAndRenderer("SkyRoads", 960, 720, f, &window, &renderer))
             fatal("Could not open a window: %s", SDL_GetError());
     }
-#ifndef _WIN32
+#if !defined _WIN32 && !defined __ANDROID__
     set_icon();
 #endif
     have_3d = view3d_init(window, renderer);
@@ -521,6 +571,7 @@ static void play(const char *save) {
     if (!built && !recomp_build(error, sizeof error)) fatal("%s", error);
     built = 1;
     if (audio) SDL_PauseAudioStreamDevice(audio);       // until the game is ready
+    touch_start();
     read_actions();                             // what chose the game may still be held down, and isn't meant for it
     host_reset();
     title_forget();
@@ -563,7 +614,7 @@ int main(int argc, char **argv) {               // [ZIP or folder of a game, to 
     settings_load(save);
     plat_init(&(Options){save});
     start_audio();
-    SDL_SetWindowFullscreen(window, cfg.fullscreen);
+    if (!phone) SDL_SetWindowFullscreen(window, cfg.fullscreen);
     if (named) {
         if (!data_set_source(named)) fatal("The game is not in %s, or it is not the freeware version that this program knows.", named);
         play(save);

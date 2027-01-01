@@ -1,4 +1,4 @@
-"""Draws the icon, a scene like the game's 3D view: res/icon.png and res/skyroads.ico.
+"""Draws the icon, a scene like the game's 3D view: res/icon.png, res/skyroads.ico and Android's.
 
 Only needed after a change here. Takes a C compiler (cc), Pillow and NumPy. The ship comes
 from src/ship.c; everything else is drawn here, and nothing from the game's files is used.
@@ -72,7 +72,7 @@ def sky(n):
     return Image.fromarray(out.astype(np.uint8))
 
 
-def scene(n):
+def scene(n, rounded=True):
     im = sky(n)
     draw = ImageDraw.Draw(im)
     small = n < 48
@@ -99,7 +99,10 @@ def scene(n):
         im.paste((58, 8, 78), (x, foot - flat.height + max(1, n // 24)), flat.getchannel('A').point(lambda a: 255 if a else 0))
     im.paste(s, (x, foot - s.height), s.getchannel('A').point(lambda a: 255 if a else 0))
 
-    im = im.convert('RGBA')                         # corners cut in whole pixels
+    im = im.convert('RGBA')
+    if not rounded:
+        return im
+    # corners cut in whole pixels
     r = n * 0.14
     y, x = np.mgrid[0:n, 0:n] + 0.5
     dx, dy = np.maximum(r - np.minimum(x, n - x), 0), np.maximum(r - np.minimum(y, n - y), 0)
@@ -112,4 +115,10 @@ if __name__ == '__main__':
     sizes = [scene(n) for n in (128, 64, 48, 32, 24, 20, 16)]
     sizes.insert(0, sizes[0].resize((256, 256), Image.NEAREST))
     sizes[0].save(os.path.join(out, 'icon.png'))
+    if len(sys.argv) < 2:                           # Android cuts its own shape out of the middle two thirds
+        android = os.path.join(ROOT, 'android/app/src/main/res/mipmap-xxxhdpi')
+        os.makedirs(android, exist_ok=True)
+        whole = np.pad(np.asarray(scene(128, False).convert('RGB')), ((32, 32), (32, 32), (0, 0)), 'edge')
+        Image.fromarray(whole).resize((576, 576), Image.NEAREST).save(os.path.join(android, 'ic_scene.png'), optimize=True)
+        sizes[0].save(os.path.join(android, 'ic_launcher.png'))
     sizes[0].save(os.path.join(out, 'skyroads.ico'), sizes=[i.size for i in sizes], append_images=sizes[1:], bitmap_format='bmp')

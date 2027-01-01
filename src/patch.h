@@ -3,7 +3,7 @@
 // (compile.c), so it can only use the C language itself.
 #pragma once
 
-enum { MAIN_MENU, OTHER_MENU };             // which menu waits for a key
+enum { MAIN_MENU, CONTROLS_MENU, HELP_MENU, ROADS_MENU };           // which menu waits for a key
 enum { ROAD_READY, ROAD_STEP, ROAD_FINISHED, ROAD_LEFT };   // what happens on a road
 
 // The processor's state and the game's memory, owned by the host.
@@ -18,6 +18,6 @@ enum { ROAD_READY, ROAD_STEP, ROAD_FINISHED, ROAD_LEFT };   // what happens on a
     X(u8, port_in8, (u16)) X(u16, port_in16, (u16)) X(void, port_out8, (u16, u8)) X(void, port_out16, (u16, u16)) \
     X(void, host_poll, (int)) X(void, host_int, (int)) X(void, dispatch, (u16)) \
     X(void, redirect, (u16)) X(void, bad_code, (int)) X(void, divide_error, (void)) \
-    X(void, host_idle, (void)) X(void, host_clock, (void)) X(void, host_menu, (int)) X(void, host_road, (int)) \
+    X(void, host_idle, (void)) X(void, host_clock, (void)) X(void, host_pause, (void)) X(void, host_menu, (int)) X(void, host_road, (int)) \
     X(void, host_logo, (int)) X(void, host_levels, (int)) \
     X(u16, host_road_song, (u16)) X(int, host_no_song, (int))

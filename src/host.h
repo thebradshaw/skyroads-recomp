@@ -20,10 +20,13 @@ void host_quit(int code);
 void host_picture(u32 *argb);                         // newest picture, SCREEN_W x SCREEN_H
 int host_quitting(void);
 void host_idle(void);                                 // show the picture and wait for the next tick
-enum { ON_INTRO, ON_MAIN_MENU, ON_OTHER_MENU, ON_ROAD, ON_DEMO };
+enum { ON_INTRO, ON_MAIN_MENU, ON_CONTROLS, ON_HELP, ON_ROADS, ON_ROAD, ON_DEMO };     // ON_ROADS: choosing one
 int host_screen(void);                                // which of them the game shows
 void host_menu(int menu);                             // tells that a menu waits for a key
 void host_clock(void);                                // the same, but only if the game's clock stands still
+void host_pause(void);                                // the same as host_idle, while the game is paused
+int host_paused(void);
+int host_road_chosen(void);                           // 0 to 29, where the choice of a road stands
 void host_road(int event);
 void host_logo(int sliding);
 void host_levels(int on);

@@ -1,0 +1,72 @@
+// The Android version: SDL's activity from its official package, and the same C
+// code as on computers, built by the CMakeLists.txt above.
+import java.security.MessageDigest
+
+plugins {
+    id 'com.android.application' version '9.5.3'
+}
+
+// SDL's package for Android, the same version as in CMakeLists.txt.
+def sdlVersion = '3.4.22'
+def sdlHash = '803fe14168ce74c638b16a1188d845e893cc52f934795af4cd934861907c3907'
+def sdl = file("$rootDir/.gradle/sdl/SDL3-${sdlVersion}.aar")
+if (!sdl.exists()) {
+    def zip = new URI("https://github.com/libsdl-org/SDL/releases/download/release-${sdlVersion}/SDL3-devel-${sdlVersion}-android.zip").toURL().bytes
+    if (MessageDigest.getInstance('SHA-256').digest(zip).encodeHex().toString() != sdlHash) throw new GradleException('The download of SDL is damaged.')
+    sdl.parentFile.mkdirs()
+    new java.util.zip.ZipInputStream(new ByteArrayInputStream(zip)).withCloseable { z ->
+        for (def e; (e = z.nextEntry) != null;) if (e.name == sdl.name) sdl.bytes = z.readAllBytes()
+    }
+}
+
+// The licences travel in the app, as they do in the other downloads.
+def licences = layout.buildDirectory.dir('licences').get().asFile
+copy {
+    into "$licences/licenses"
+    from('../../LICENSE') { rename { 'SkyRoads-Recomp-GPL-3.txt' } }
+    from('../../third_party/tinycc/COPYING') { rename { 'TinyCC-LGPL-2.1.txt' } }
+    from('../../third_party/fonts') { include '*.txt' }
+    from(zipTree(sdl)) {
+        include 'META-INF/LICENSE.txt'
+        eachFile { path = 'SDL3-zlib.txt' }
+        includeEmptyDirs = false
+    }
+}
+
+android {
+    namespace = 'io.github.thebradshaw.skyroads'
+    compileSdk = 36
+    ndkVersion = '28.2.13676358'
+    defaultConfig {
+        applicationId = 'io.github.thebradshaw.skyroads'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = 1
+        versionName = '1.1'
+        ndk { abiFilters 'arm64-v8a', 'x86_64' }        // TinyCC, as bundled, knows these two
+        externalNativeBuild { cmake { targets 'skyroads' } }
+    }
+    sourceSets.main.assets.srcDir licences
+    buildFeatures { prefab = true }
+    externalNativeBuild { cmake { path = file('../../CMakeLists.txt') } }
+
+    // An update only installs over a version that was signed with the same key.
+    def key = System.getenv('SKYROADS_KEYSTORE')
+    if (key) signingConfigs {
+        release {
+            storeFile = file(key)
+            storePassword = System.getenv('SKYROADS_KEYSTORE_PASSWORD')
+            keyAlias = 'skyroads'
+            keyPassword = System.getenv('SKYROADS_KEYSTORE_PASSWORD')
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = signingConfigs.findByName('release') ?: signingConfigs.debug
+        }
+    }
+}
+
+dependencies {
+    implementation files(sdl)
+}

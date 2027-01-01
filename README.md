@@ -63,6 +63,12 @@ Progress and `settings.ini` are kept in your user folder. `skyroads GAME SAVE_FO
 
 The 3D view needs a graphics driver with OpenGL 2.1. Without one the game shows the original picture.
 
+### On Android
+
+The app needs Android 7 or newer on a 64-bit phone or tablet with OpenGL ES 3. It contains no game files: "Get the games" opens the makers' page, and "Choose the ZIPs" adds what you downloaded there.
+
+On a road, steer with your left thumb (up is faster, down is slower) and tap the right half of the screen to jump. Buttons at the top leave the road, change the view and pause. In the game's own menus, tap what you want; on the list of roads, the first tap chooses a road and the second starts it. The launcher's Controls page has fixed arrows instead of the stick, and three sizes. Gamepads work too, and hide the touch controls.
+
 ## Building
 
 You need CMake, a C compiler (GCC, Clang or MinGW) and Python 3. SDL3 is downloaded if it isn't installed.
@@ -71,6 +77,8 @@ You need CMake, a C compiler (GCC, Clang or MinGW) and Python 3. SDL3 is downloa
     cmake --build build
 
 For Windows, from Linux with MinGW installed, add `-DCMAKE_TOOLCHAIN_FILE=cmake-mingw.cmake`. With `-DHEADLESS_ONLY=ON` only the test program is built.
+
+For Android you need its SDK and NDK 28.2, and Gradle 9. `gradle -p android assembleRelease` makes `android/app/build/outputs/apk/release/app-release.apk`. It is signed with your own debug key, unless `SKYROADS_KEYSTORE` and `SKYROADS_KEYSTORE_PASSWORD` name another (alias `skyroads`).
 
 After a change, `python3 tools/check.py build/skyroads-headless GAME` plays the intro and the demo and compares every picture with the version that was checked against DOSBox. How it works is in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
